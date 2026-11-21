@@ -1,0 +1,26 @@
+# Allow-list: only code and config are ever committed. Puzzle text, inputs and
+# answers (Advent of Code asks that they not be shared) stay out by default;
+# the runner keeps them in ~/.local/share/aoc, not here.
+/*
+!/.gitignore
+!/README.md
+!/aoc.toml
+!/go.mod
+!/go.sum
+!/d[0-9][0-9]/
+!/internal/
+
+# Inside day and shared dirs: Go source only.
+/d[0-9][0-9]/**
+!/d[0-9][0-9]/**/
+!/d[0-9][0-9]/**/*.go
+/internal/**
+!/internal/**/
+!/internal/**/*.go
+
+# Belt and braces, wherever they appear.
+input*.txt
+*.input
+answers.toml
+answers.jsonl
+*.html
