@@ -2,7 +2,9 @@
 # One Go program per day in dDD/. The runner builds it once per `aoc run`,
 # then runs it per part and input; the answer is the last line on stdout.
 # Optional: print {"aoc_timing_ns": N} on stderr to report your own timing.
+# `aoc test N` runs the test command with the confirmed samples in $PUZZLE_SAMPLES.
 schema   = 1
 executor = "go"
 build    = "go build -o bin/d{dd} ./d{dd}"
 run      = "bin/d{dd} {part} {input}"
+test     = "go test ./d{dd}"
