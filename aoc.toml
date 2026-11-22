@@ -1,10 +1,13 @@
 # Contract with the aoc runner (github.com/PeterDeKok/adventofcode-runner-2026).
-# One Go program per day in dDD/. The runner builds it once per `aoc run`,
+# One Go program per solution: main in dDD/, extra solutions in dDD/NAME/
+# (declared in dDD/aoc.toml; `aoc new DAY NAME`). {dir} is the solution's
+# directory, {bin} the same with / as -. The runner builds it once per `aoc run`,
 # then runs it per part and input; the answer is the last line on stdout.
 # Optional: print {"aoc_timing_ns": N} on stderr to report your own timing.
 # `aoc test N` runs the test command with the confirmed samples in $PUZZLE_SAMPLES.
 schema   = 1
+layout   = "d{dd}"
 executor = "go"
-build    = "go build -o bin/d{dd} ./d{dd}"
-run      = "bin/d{dd} {part} {input}"
-test     = "go test ./d{dd}"
+build    = "go build -o bin/{bin} ./{dir}"
+run      = "bin/{bin} {part} {input}"
+test     = "go test ./{dir}"
