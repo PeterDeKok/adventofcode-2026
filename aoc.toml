@@ -8,6 +8,12 @@
 schema   = 1
 layout   = "d{dd}"
 executor = "go"
-build    = "go build -o bin/{bin} ./{dir}"
+timing   = "harness"
+build    = "go build -tags \"{tags}\" -o bin/{bin} ./{dir}"
 run      = "bin/{bin} {part} {input}"
-test     = "go test ./{dir}"
+test     = "go test -tags \"{tags}\" ./{dir}"
+
+# Shared code: aoc test shared runs test; a new year's repo can start with a copy.
+[shared]
+paths = ["lib"]
+test  = 'go test -tags "{tags}" ./lib/...'
