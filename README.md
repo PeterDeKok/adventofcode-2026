@@ -12,6 +12,16 @@ keeps them outside it; `.gitignore` allows only whitelisted source and config.
   answer as the last line on stdout.
 - `lib/`: shared helpers, if any.
 
+## My take on LLM tools
+The whole reason for me to solve these puzzles is the thrill of finding
+a solution, preferably one that runs fast. Using an LLM for that is
+uncomfortably close to copying someone else's solution.
+I have used LLMs for scaffolding and the runner and also for cleaning up
+the library code and shared helpers I have already written last year(s).
+
+Having said that, if someone else wants to participate using an LLM and
+they are honest about it, I have no problem with it.
+
 ## Use
 
 Set `repo = "~/path/to/adventofcode-2026"` in `~/.config/aoc/profile.toml`,
