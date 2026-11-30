@@ -1,16 +1,16 @@
 # Advent of Code 2026
 
-My solutions, run with the [aoc runner](https://github.com/PeterDeKok/adventofcode-runner-2026).
+Archive of my puzzle solutions for  [Advent of Code 2026](https://adventofcode.com/2026), run with the [aoc runner](https://github.com/PeterDeKok/adventofcode-runner-2026).
 
 **No puzzle text, inputs or answers in this repo.** The runner fetches and
-keeps them outside it; `.gitignore` allows only Go source and config.
+keeps them outside it; `.gitignore` allows only whitelisted source and config.
 
 ## Layout
 
 - `aoc.toml`: how the runner builds and runs a day (see the comments in it).
 - `dDD/main.go`: day DD, called as `dDD PART INPUT_PATH`. It prints the
   answer as the last line on stdout.
-- `internal/`: shared helpers, if any.
+- `lib/`: shared helpers, if any.
 
 ## Use
 
