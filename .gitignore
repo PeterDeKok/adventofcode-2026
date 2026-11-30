@@ -28,8 +28,10 @@ answers.jsonl
 # Day files (solutions, overrides, bench pin).
 !/d[0-9][0-9]/**/aoc.toml
 
-# Shared code ([shared] in aoc.toml): source files only, added by aoc.
+# Shared code ([shared] in aoc.toml): source files only, added by aoc, and
+# lib's manual.
 !/lib/
 /lib/**
 !/lib/**/
 !/lib/**/*.go
+!/lib/README.md
