@@ -28,7 +28,7 @@ func Paint(text, style string) string {
 
 func sgr(style string) string {
 	var codes []string
-	for _, s := range strings.Fields(strings.ToLower(style)) {
+	for s := range strings.FieldsSeq(strings.ToLower(style)) {
 		switch {
 		case s == "bold":
 			codes = append(codes, "1")

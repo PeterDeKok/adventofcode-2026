@@ -21,7 +21,7 @@ func drawRun(t *testing.T) string {
 	filesMu.Lock()
 	for _, f := range files {
 		if f.f != nil {
-			f.f.Close()
+			_ = f.f.Close()
 		}
 	}
 	files = map[string]*file{}
@@ -35,15 +35,21 @@ func lines(t *testing.T, p string) []map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fh.Close()
+	defer func(fh *os.File) {
+		_ = fh.Close()
+	}(fh)
 	var out []map[string]any
 	sc := bufio.NewScanner(fh)
+	sc.Buffer(nil, 64<<20) // whole 1000x1000 frames are one line
 	for sc.Scan() {
 		var m map[string]any
 		if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
 			t.Fatalf("not JSON: %q", sc.Text())
 		}
 		out = append(out, m)
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return out
 }
@@ -54,7 +60,10 @@ func TestFrames(t *testing.T) {
 	g.Palette(map[rune]string{'#': "green"})
 	g.Frame("step 1", []string{"#.", Paint("O", "red") + "#"})
 	g.Frame("", nil)
-	if Frames("grid") == nil || Frames("grid").f != g.f {
+	if g == nil {
+		t.Fatal("no grid")
+	}
+	if ff := Frames("grid"); ff == nil || ff.f != g.f {
 		t.Fatal("the same name is not the same file")
 	}
 	got := lines(t, filepath.Join(dir, "grid.jsonl"))
@@ -90,7 +99,7 @@ func TestChart(t *testing.T) {
 // Outside a draw run, or without a run folder, the handles are nil and
 // using them does nothing: drawing code needs no checks.
 func TestNothingOutsideADrawRun(t *testing.T) {
-	if aoc.DRAW {
+	if aoc.Drawing() {
 		t.Skip("a DRAW build always draws")
 	}
 	dir := drawRun(t)
@@ -119,7 +128,7 @@ func TestBudget(t *testing.T) {
 	Budget = 100
 	defer func() { Budget = old }()
 	g := Frames("big")
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		g.Frame("", []string{strings.Repeat("#", 20)})
 	}
 	st, err := os.Stat(filepath.Join(dir, "big.jsonl"))

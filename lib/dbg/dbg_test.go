@@ -41,7 +41,7 @@ func TestAssert(t *testing.T) {
 }
 
 func TestAssertIsSilentInSpeed(t *testing.T) {
-	if aoc.DEBUG {
+	if aoc.Debugging() {
 		t.Skip("a DEBUG build always asserts")
 	}
 	t.Setenv("AOC_MODE", "speed")

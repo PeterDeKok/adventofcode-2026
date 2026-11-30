@@ -15,14 +15,14 @@ func TestModeFromEnvironment(t *testing.T) {
 func TestModeFromBuildTags(t *testing.T) {
 	t.Setenv("AOC_MODE", "")
 	want := Speed
-	if DEBUG {
+	if Debugging() {
 		want = Debug
 	}
-	if DRAW {
+	if Drawing() {
 		want = Draw
 	}
 	if got := Mode(); got != want {
-		t.Fatalf("DEBUG=%v DRAW=%v: %v, want %v", DEBUG, DRAW, got, want)
+		t.Fatalf("Debugging=%v Drawing=%v: %v, want %v", Debugging(), Drawing(), got, want)
 	}
 }
 
