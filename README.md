@@ -31,3 +31,14 @@ or run `aoc` from inside this repo:
 aoc run 1        # build d01, run the samples, then your input
 aoc submit 1     # submit the latest answer (asks first)
 ```
+
+## Stars and times
+
+<!-- aoc:stats: written by aoc (aoc readme); edits between these markers are replaced -->
+| Day | Stars | Part 1 | Part 2 |
+|----:|:-----:|-------:|-------:|
+| [1](https://adventofcode.com/2026/day/1) | ★★ | 92 µs | 99 µs |
+| **Total** | **2**/24 | **92 µs** | **99 µs** |
+
+Times: the solve call alone, timed inside the process by aoc's timing harness (no process start-up); median of 10 measured runs of the main solution on my input (`aoc bench`), each in a fresh VM.
+<!-- /aoc:stats -->
