@@ -37,8 +37,8 @@ aoc submit 1     # submit the latest answer (asks first)
 <!-- aoc:stats: written by aoc (aoc readme); edits between these markers are replaced -->
 | Day | Stars | Part 1 | Part 2 |
 |----:|:-----:|-------:|-------:|
-| [1](https://adventofcode.com/2026/day/1) | ★★ | 92 µs | 99 µs |
-| **Total** | **2**/24 | **92 µs** | **99 µs** |
+| [1](https://adventofcode.com/2026/day/1) | ★★ | 2.1 ms | 2.1 ms |
+| **Total** | **2**/24 | **2.1 ms** | **2.1 ms** |
 
-Times: the solve call alone, timed inside the process by aoc's timing harness (no process start-up); median of 10 measured runs of the main solution on my input (`aoc bench`), each in a fresh VM.
+Times: median of 10 measured runs of the main solution on my input (`aoc bench`), each in a fresh VM.
 <!-- /aoc:stats -->
