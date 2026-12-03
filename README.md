@@ -39,7 +39,8 @@ aoc submit 1     # submit the latest answer (asks first)
 |----:|:-----:|-------:|-------:|
 | [1](https://adventofcode.com/2026/day/1) | ★★ | 93 µs | 98 µs |
 | [2](https://adventofcode.com/2026/day/2) | ★★ | 22 µs | 9.2 µs |
-| **Total** | **4**/24 | **116 µs** | **108 µs** |
+| [3](https://adventofcode.com/2026/day/3) | ★★ | 470 µs | 23 ms |
+| **Total** | **6**/24 | **586 µs** | **23 ms** |
 
 Times: the solve call alone, timed inside the process by aoc's timing harness (no process start-up); median of 10 measured runs of the main solution on my input (`aoc bench`), each in a fresh VM.
 <!-- /aoc:stats -->

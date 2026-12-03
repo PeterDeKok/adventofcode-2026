@@ -1,0 +1,47 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+)
+
+// TestSamples checks solve against the day's confirmed samples. `aoc test 3`
+// passes them in $PUZZLE_SAMPLES; a plain `go test` skips.
+func TestSamples(t *testing.T) {
+	path := os.Getenv("PUZZLE_SAMPLES")
+	if path == "" {
+		t.Skip("run `aoc test 3` to check the confirmed samples")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var samples []struct {
+		Part   int    `json:"part"`
+		Input  string `json:"input"`
+		Answer string `json:"answer"`
+	}
+	if err := json.Unmarshal(b, &samples); err != nil {
+		t.Fatal(err)
+	}
+	if len(samples) == 0 {
+		t.Skip("no confirmed samples yet: aoc samples 3")
+	}
+	for i, s := range samples {
+		t.Run(fmt.Sprintf("part%d/%d", s.Part, i+1), func(t *testing.T) {
+			input, err := os.ReadFile(s.Input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := solve(s.Part, string(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fmt.Sprint(got) != s.Answer {
+				t.Errorf("got %v, want %s", got, s.Answer)
+			}
+		})
+	}
+}
