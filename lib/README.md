@@ -38,6 +38,11 @@ Day code imports `dbg` and `draw` for the work and `aoc` for the guards.
 | … as `[][]rune` | `f.FrameRunes("step 3", grid)` |
 | … as `[][]string`, one per cell | `f.FrameCells("step 3", grid)`: each row's cells joined |
 | colour cells by character | `f.Palette(map[rune]string{'#': "grey block", 'O': "red"})` |
+| highlight cells on one frame | `f.FrameBytes("step 3", grid, draw.Highlight("red", draw.P(y, x)))`. See [Marks and timing](#marks-and-timing) |
+| outline an area on one frame | `draw.Poly("cyan", draw.P(0, 0), draw.P(0, 9), draw.P(4, 9))` as a frame option |
+| show a frame longer | `draw.Hold(5)` (ticks of the player) or `draw.HoldFor(time.Second)` as a frame option |
+| let marks glow off instead of vanish | `draw.Fade(10)` or `draw.FadeFor(500*time.Millisecond)` as a frame option |
+| … for every frame | `f.Defaults(draw.Hold(2), draw.FadeFor(time.Second))` once, after opening |
 | draw a number per cell as a colour (a heat map) | `f.HeatInts("step 3", grid)` for a `[][]int`; `HeatBytes`, `HeatFloats` for `[][]byte`, `[][]float64`. See [Heat maps](#heat-maps) |
 | … with a fixed range or another scale | `f.Heat(draw.Gray, draw.Range(0, 50), draw.ZeroOpaque)` once, after opening |
 | heat-map a `[1000][1000]int` array | make a `[][]int` view once: `grid[y] = arr[y][:]` ([Heat maps](#heat-maps)) |
@@ -277,8 +282,55 @@ large deltas, and thinning keeps the file under the budget.
 A frames file is text or heat, not both: the first call decides. A heat
 call on a file with text frames or a palette is dropped (and the other way
 round), and stderr says so once (`draw: plate.jsonl holds heat frames;
-text frames and palettes sent to it are dropped`). Use a second file for
+text frames, palettes and defaults sent to it are dropped`). Use a second file for
 the other kind.
+
+## Marks and timing
+
+Every text frame call (`Frame`, `FrameBytes`, `FrameRunes`, `FrameCells`)
+takes options after the grid. They change that frame only.
+
+```go
+f.FrameBytes("step 3", grid,
+	draw.Highlight("yellow", draw.P(y, x)),                      // tint and outline cells
+	draw.Poly("cyan", draw.P(0, 0), draw.P(0, 9), draw.P(4, 9)), // a closed outline
+	draw.Hold(4),                       // show this frame for 4 ticks
+	draw.FadeFor(500*time.Millisecond), // its marks glow off over 0.5 s
+)
+```
+
+- **Marks** are drawn by the viewer over the grid; the characters stay as
+  they are. `draw.Highlight(style, cells...)` tints each cell and outlines
+  it; `draw.Poly(style, vertices...)` draws a closed outline through the
+  centres of the vertices' cells. `style` is a colour as in a palette: a
+  CSS name, hex or an ANSI name (no glyphs). Give as many as you like; they
+  are drawn in the order given. Cells off the grid are fine (clipped).
+- **Cells** are `draw.P(y, x)` (row, column), a `draw.Pt`. Any type with a
+  `YX() (y, x int)` method works as it is, so a point type of your own
+  needs only that method: `draw.Highlight("red", path...)` for a
+  `[]Point`. All cells of one option are one type; mix types with two
+  options.
+- **Hold**: a frame lasts one tick of the player (1/fps) unless
+  `draw.Hold(n)` (n ticks) or `draw.HoldFor(d)` (d, whatever the fps). Use
+  it to linger on the frames that matter: the answer, a collision.
+- **Fade**: marks go with their frame unless `draw.Fade(n)` or
+  `draw.FadeFor(d)`; then they stay over the next frames and fade out
+  linearly, under the newer marks. A trail of highlights that glows off
+  shows where something has been without redrawing it.
+- Of the hold options the last one given wins, and the same for fade.
+- **`f.Defaults(...)`** sets the hold and fade for the frames after it that
+  do not set their own (marks given to it are ignored). A later call
+  replaces it; `f.Defaults()` goes back to 1 tick and no fade.
+- Marks are stored with their frame only, not carried to the next one.
+  A frame whose grid did not change costs a few bytes plus its marks, so a
+  step that only moves a highlight is cheap. Frames that thinning drops
+  lose their marks with them.
+- Hold and fade options cost nothing to pass on a nil handle; `Highlight`
+  and `Poly` copy their cells, so guard calls with them in a hot loop.
+- Heat frames take no options (yet).
+
+The draw tab plays the timing when playing; paused, it shows the moment a
+frame starts, with earlier fading marks at their strength then.
 
 ## Things that trip people up
 
@@ -341,6 +393,7 @@ code. Measured per call in a speed build (no tags), on a nil handle, with
 | `if aoc.Drawing() { f.Frame(fmt.Sprintf(…), rows) }` | 0.25 | 0 |
 | `f.Frame("step", rows)`, unguarded | 0.32 | 0 |
 | `f.FrameBytes("step", grid)`, unguarded | 0.30 | 0 |
+| `f.FrameBytes("step", grid, draw.Hold(2), draw.Fade(3))`, unguarded | 1.5 | 0 |
 | `f.HeatInts("step", grid)` (or `HeatBytes`, `HeatFloats`), unguarded | as `FrameBytes` | 0 |
 | `c.Point("queue", x, y)`, unguarded | 0.33 | 0 |
 | `f.Frame(fmt.Sprintf("step %d", i), rows)`, rows built from a 10×10 grid | 340 | 13 |
@@ -385,12 +438,14 @@ Read the full docs with `go doc -all ./lib/aoc` (or `dbg`, `draw`).
 - [`dbg.Log`](dbg/dbg.go): a `*slog.Logger`; JSON lines on stderr in debug and draw, silent in speed.
 - [`dbg.Assert`](dbg/dbg.go): panic with a message and values when a condition is false; nothing in speed.
 
-**draw** ([draw/draw.go](draw/draw.go), [draw/frames.go](draw/frames.go), [draw/heat.go](draw/heat.go), [draw/paint.go](draw/paint.go))
+**draw** ([draw/draw.go](draw/draw.go), [draw/frames.go](draw/frames.go), [draw/options.go](draw/options.go), [draw/heat.go](draw/heat.go), [draw/paint.go](draw/paint.go))
 
 - [`draw.Frames`](draw/frames.go): open a frames file (an animation of rows of text).
 - [`FramesFile.Palette`](draw/frames.go): colours, and glyphs, by character for the frames after it.
 - [`FramesFile.Frame`](draw/frames.go): add one frame, with a label.
 - [`FramesFile.FrameBytes`](draw/frames.go), [`FrameRunes`](draw/frames.go), [`FrameCells`](draw/frames.go): the same for a `[][]byte`, `[][]rune` or `[][]string` grid.
+- [`draw.Highlight`](draw/options.go), [`Poly`](draw/options.go), [`Hold`](draw/options.go), [`HoldFor`](draw/options.go), [`Fade`](draw/options.go), [`FadeFor`](draw/options.go): frame options (`FrameOption`): marks over one frame and its timing. Cells are [`draw.P(y, x)`](draw/options.go) or any `YXer`.
+- [`FramesFile.Defaults`](draw/options.go): the hold and fade of the frames after it.
 - [`FramesFile.HeatInts`](draw/heat.go), [`HeatBytes`](draw/heat.go), [`HeatFloats`](draw/heat.go): add a heat-map frame from a `[][]int`, `[][]byte` or `[][]float64`.
 - [`FramesFile.Heat`](draw/heat.go): a heat file's colours: a scale (`draw.GreenYellowRed`, `draw.Gray`) and options (`draw.Range`, `draw.ZeroOpaque`).
 - [`FramesFile.Close`](draw/frames.go): write the held-back last frames and the end line.

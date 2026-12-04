@@ -291,7 +291,7 @@ func TestHeatAndTextDoNotMix(t *testing.T) {
 	})
 	want := "draw: text.jsonl holds text frames; heat frames sent to it are dropped\n" +
 		"draw: pal.jsonl holds text frames; heat frames sent to it are dropped\n" +
-		"draw: heat.jsonl holds heat frames; text frames and palettes sent to it are dropped\n"
+		"draw: heat.jsonl holds heat frames; text frames, palettes and defaults sent to it are dropped\n"
 	if said != want {
 		t.Fatalf("stderr %q, want %q", said, want)
 	}

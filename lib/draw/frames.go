@@ -24,6 +24,39 @@ import (
 // it is the whole row. Rows with escape codes (Paint) are only ever sent in
 // whole frames.
 
+// Frame options (text frames): a frame or delta line may also have, after
+// its other fields,
+//
+//	"marks": [{"cells": [[y, x], ...], "style": "red"}, {"poly": [[y, x], ...], "style": "cyan"}]
+//	"hold": 3   or  "hold_ms": 300
+//	"fade": 5   or  "fade_ms": 500
+//
+// and they belong to that frame alone: they are not inherited by the next
+// delta and are not part of the row diff. A frame whose rows did not change
+// is still its own line, a delta with an empty list ("delta": []), so its
+// marks have a frame to sit on.
+//
+// A mark is drawn over the rows, which stay as they are: "cells" are cells
+// to highlight (tinted, with an outline), "poly" is a closed outline
+// through the vertices' cell centres. y and x count rows and code points
+// as everywhere, and may be outside the frame: the viewer clips. style is a
+// colour as in a palette (CSS name, hex, ANSI name; no glyphs). Marks are
+// drawn in the order listed.
+//
+// hold is how long the frame is shown: hold ticks of the player (a tick is
+// 1000/fps ms), or hold_ms milliseconds whatever the fps; at most one of the
+// two, and at least 1. fade is how long its marks stay after it ends,
+// fading out linearly over the later frames: fade ticks or fade_ms ms (0:
+// gone with the frame). Without them the defaults line's apply, else hold
+// 1 and fade 0:
+//
+//	{"defaults": {"hold": 3, "fade_ms": 500}}
+//
+// holds the same four keys (at most one of each pair) and applies to the
+// frames after it, like a palette line; a later defaults line replaces it
+// entirely, and {"defaults": {}} goes back to hold 1, fade 0. A reader
+// ignores fields it does not know, so older viewers just play the frames.
+
 // Heat frames (format v1, shared with the dashboard): a frames file holds
 // text frames or heat frames, never both. A heat file starts with a heat
 // line, and a later one replaces it for the frames after it:
@@ -101,13 +134,15 @@ const (
 	heatFrames
 )
 
-// pending is a frame (or a palette or heat line) held back while thinning.
+// pending is a frame (or a palette, defaults or heat line) held back while
+// thinning.
 type pending struct {
 	n     int
 	label string
 	rows  []string
 	enc   string
-	line  any // a palette or heat line instead of a frame
+	opts  frameOpts // marks, hold and fade: this frame's only
+	line  any       // a palette, defaults or heat line instead of a frame
 }
 
 // Frames opens $AOC_OUT/<name>.jsonl for frames (letters, digits, - and
@@ -161,7 +196,7 @@ func (fr *FramesFile) palette(p map[rune]string) {
 	fr.addLine(line)
 }
 
-// addLine writes a palette or heat line (f.mu held), after the frames
+// addLine writes a palette, defaults or heat line (f.mu held), after the frames
 // thinning holds back, if any: it must come after them.
 func (fr *FramesFile) addLine(line any) {
 	if len(fr.held) > 0 {
@@ -186,7 +221,7 @@ func (fr *FramesFile) is(kind int) bool {
 		fr.mixed = true
 		have, sent := "text frames", "heat frames"
 		if fr.holds == heatFrames {
-			have, sent = sent, "text frames and palettes"
+			have, sent = sent, "text frames, palettes and defaults"
 		}
 		_, _ = fmt.Fprintf(os.Stderr, "draw: %s holds %s; %s sent to it are dropped\n", fr.f.name, have, sent)
 	}
@@ -198,85 +233,104 @@ func (fr *FramesFile) is(kind int) bool {
 // changed since the last frame is written, so redrawing the whole grid
 // every step is cheap.
 //
+// Options mark up this frame alone: f.Frame("step 3", rows,
+// draw.Highlight("red", draw.P(2, 5)), draw.Hold(4)). See FrameOption.
+//
 // On nil it returns at once, and that check is inlined into the caller:
 // an unguarded call outside a draw run costs about as much as an if. Its
-// arguments are still computed, though; see the package doc.
-func (fr *FramesFile) Frame(label string, rows []string) {
+// arguments are still computed, though; see the package doc. Hold and
+// Fade options cost next to nothing; Highlight and Poly copy their cells.
+func (fr *FramesFile) Frame(label string, rows []string, opts ...FrameOption) {
 	if fr == nil {
 		return
 	}
-	fr.frame(label, rows)
+	fr.frame(label, rows, opts)
 }
 
 // FrameBytes is Frame for a grid of bytes, one row per slice, such as
 // the [][]byte most grid puzzles keep: pass the grid itself, no rows to
 // build. The rows are copied, so the grid may change after the call. Like
 // Frame it returns at once on nil.
-func (fr *FramesFile) FrameBytes(label string, grid [][]byte) {
+func (fr *FramesFile) FrameBytes(label string, grid [][]byte, opts ...FrameOption) {
 	if fr == nil {
 		return
 	}
-	frameGrid(fr, label, grid)
+	fr.frameBytes(label, grid, opts)
 }
 
 // FrameRunes is Frame for a grid of runes, one row per slice.
-func (fr *FramesFile) FrameRunes(label string, grid [][]rune) {
+func (fr *FramesFile) FrameRunes(label string, grid [][]rune, opts ...FrameOption) {
 	if fr == nil {
 		return
 	}
-	frameGrid(fr, label, grid)
+	fr.frameRunes(label, grid, opts)
 }
 
 // FrameCells is Frame for a grid of strings, one per cell, joined per row:
 // {{"1", "10", "."}} is the row "110.". Give every cell the same width
 // (one character, usually) or the columns shift.
-func (fr *FramesFile) FrameCells(label string, grid [][]string) {
+func (fr *FramesFile) FrameCells(label string, grid [][]string, opts ...FrameOption) {
 	if fr == nil {
 		return
 	}
-	fr.frameCells(label, grid)
+	fr.frameCells(label, grid, opts)
 }
 
-// frameGrid is FrameBytes and FrameRunes past the nil check: each row
-// becomes a string.
-func frameGrid[R []byte | []rune](fr *FramesFile, label string, grid []R) {
+// frameBytes and frameRunes are FrameBytes and FrameRunes past the nil
+// check. They are not one generic function: escape analysis does not see
+// through a generic call from another package, and the opts a day passes
+// would be moved to the heap even on a nil handle.
+func (fr *FramesFile) frameBytes(label string, grid [][]byte, opts []FrameOption) {
+	fr.frame(label, gridRows(grid), opts)
+}
+
+func (fr *FramesFile) frameRunes(label string, grid [][]rune, opts []FrameOption) {
+	fr.frame(label, gridRows(grid), opts)
+}
+
+// gridRows makes each row of a grid a string.
+func gridRows[R []byte | []rune](grid []R) []string {
 	rows := make([]string, len(grid))
 	for i, r := range grid {
 		rows[i] = string(r)
 	}
-	fr.frame(label, rows)
+	return rows
 }
 
-func (fr *FramesFile) frameCells(label string, grid [][]string) {
+func (fr *FramesFile) frameCells(label string, grid [][]string, opts []FrameOption) {
 	rows := make([]string, len(grid))
 	for i, r := range grid {
 		rows[i] = strings.Join(r, "")
 	}
-	fr.frame(label, rows)
+	fr.frame(label, rows, opts)
 }
 
-func (fr *FramesFile) frame(label string, rows []string) {
+func (fr *FramesFile) frame(label string, rows []string, opts []FrameOption) {
+	o := collect(opts)
 	fr.f.mu.Lock()
 	defer fr.f.mu.Unlock()
 	if fr.f.afterClose() || !fr.is(textFrames) {
 		return
 	}
-	fr.add(label, rows, "")
+	fr.add(pending{label: label, rows: rows, opts: o})
 }
 
 // add numbers a frame and writes it or holds it back (f.mu held), text or
-// heat alike: enc is "" for text, else the heat encoding of the rows.
-func (fr *FramesFile) add(label string, rows []string, enc string) {
+// heat alike: p.enc is "" for text, else the heat encoding of the rows.
+// The rows are copied when the frame is held back.
+func (fr *FramesFile) add(p pending) {
 	fr.n++
+	p.n = fr.n
 	if !fr.thinned && fr.keep(fr.n) {
-		fr.put(fr.n, label, rows, enc)
+		fr.put(p)
 		return
 	}
 	if !fr.thinned {
 		fr.thinned = true
 		_, _ = fmt.Fprintf(os.Stderr, "draw: %s is thinning frames to stay under its budget (%d MiB); Close writes the last ones\n", fr.f.name, Budget>>20)
 	}
-	fr.hold(pending{n: fr.n, label: label, rows: append([]string(nil), rows...), enc: enc})
+	p.rows = append([]string(nil), p.rows...)
+	fr.hold(p)
 }
 
 // Close ends the frames file: the last frames thinning held back, an end
@@ -353,10 +407,11 @@ func (fr *FramesFile) reserve() int64 {
 }
 
 // hold is the delay line while thinning: the newest keepLast frames wait
-// in held (with palette and heat lines among them, in order), so Close can
-// always write the run's last frames. A frame that falls out of it is
-// decided then: written if keep says so, else dropped; palette and heat
-// lines go out as they fall out, so the colours stay right either way.
+// in held (with palette, defaults and heat lines among them, in order), so
+// Close can always write the run's last frames. A frame that falls out of
+// it is decided then: written if keep says so, else dropped, its options
+// with it; the other lines go out as they fall out, so the colours and
+// timing stay right either way.
 func (fr *FramesFile) hold(p pending) {
 	fr.held = append(fr.held, p)
 	frames := 0
@@ -374,7 +429,7 @@ func (fr *FramesFile) hold(p pending) {
 		}
 		frames--
 		if fr.keep(h.n) {
-			fr.put(h.n, h.label, h.rows, h.enc)
+			fr.put(h)
 		}
 	}
 }
@@ -429,7 +484,7 @@ func (fr *FramesFile) encodeRun(run []pending) ([]encoded, int64) {
 			out = append(out, encoded{line: h.line})
 			continue
 		}
-		b := fr.encode(h.n, h.label, h.rows, h.enc)
+		b := fr.encode(h)
 		out = append(out, encoded{b: b})
 		size += int64(len(b))
 	}
@@ -440,8 +495,8 @@ func (fr *FramesFile) encodeRun(run []pending) ([]encoded, int64) {
 }
 
 // put encodes and writes one frame now.
-func (fr *FramesFile) put(n int, label string, rows []string, enc string) {
-	if fr.f.write(fr.encode(n, label, rows, enc), false) {
+func (fr *FramesFile) put(p pending) {
+	if fr.f.write(fr.encode(p), false) {
 		fr.written++
 	}
 }
@@ -449,8 +504,11 @@ func (fr *FramesFile) put(n int, label string, rows []string, enc string) {
 // encode turns a frame into its line, a delta when that is cheaper, and
 // moves the state (prev, keyframe sizes, enc) on as if it was written. A
 // heat frame with another enc than the last keyframe is a keyframe: deltas
-// use the enc of the keyframe before them.
-func (fr *FramesFile) encode(n int, label string, rows []string, enc string) []byte {
+// use the enc of the keyframe before them. The frame's options go on the
+// line it gets; that choice and the sizes kept for it are of the rows
+// alone, as options are not carried on to the next frame.
+func (fr *FramesFile) encode(p pending) []byte {
+	n, label, rows, enc := p.n, p.label, p.rows, p.enc
 	escapes := false
 	for _, r := range rows {
 		if strings.Contains(r, "\x1b") {
@@ -479,9 +537,9 @@ func (fr *FramesFile) encode(n int, label string, rows []string, enc string) []b
 			Label string  `json:"label,omitempty"`
 		}{d, len(cur), n, label})
 		if int64(len(b))*2 < fr.keySize && fr.sinceKy+int64(len(b)) < 4*fr.keySize {
-			line = b
+			line = withOpts(b, &p.opts)
 			fr.sinceKy += int64(len(b))
-			fr.recent = max(int64(len(b)), fr.recent*15/16)
+			fr.recent = max(int64(len(line)), fr.recent*15/16)
 		}
 	}
 	if line == nil {
@@ -495,6 +553,7 @@ func (fr *FramesFile) encode(n int, label string, rows []string, enc string) []b
 			Label string   `json:"label,omitempty"`
 		}{rows, n, enc, label})
 		fr.keySize, fr.sinceKy, fr.enc = int64(len(line)), 0, enc
+		line = withOpts(line, &p.opts)
 	}
 	fr.prev, fr.prevRaw = cur, nil
 	if cur != nil {

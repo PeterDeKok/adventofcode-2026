@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/PeterDeKok/adventofcode-2026/lib/aoc"
 	"github.com/PeterDeKok/adventofcode-2026/lib/draw"
@@ -98,6 +99,52 @@ func ExampleFramesFile_FrameCells() {
 	fmt.Print(strings.SplitAfter(string(b), "\n")[0])
 	// Output:
 	// {"frame":["012","1#3","234"],"n":1,"label":"from S"}
+}
+
+// Marks drawn over a frame: Highlight tints and outlines cells, Poly draws
+// a closed outline through cell centres; the rows stay as they are. They
+// belong to their frame only, and FadeFor lets them glow off over the
+// frames after it instead of vanishing. draw.P(y, x) is a cell; a point
+// type of your own works too if it has a YX() (y, x int) method. Here the
+// grid stays the same and the marks show where a search is: one cell per
+// step, then the area it covered and the wall it found. Rows that did not
+// change make an empty delta, which still carries its frame's marks.
+func ExampleHighlight() {
+	dir, _ := os.MkdirTemp("", "aoc-draw-example")
+	defer func() { _ = os.RemoveAll(dir) }()
+	defer func(mode, out string) {
+		_ = os.Setenv("AOC_MODE", mode)
+		_ = os.Setenv("AOC_OUT", out)
+	}(os.Getenv("AOC_MODE"), os.Getenv("AOC_OUT"))
+	_ = os.Setenv("AOC_MODE", "draw")
+	_ = os.Setenv("AOC_OUT", dir)
+
+	grid := [][]byte{
+		[]byte("S......................."),
+		[]byte("..#....................."),
+		[]byte("........................"),
+	}
+
+	f := draw.Frames("search")
+	f.Defaults(draw.FadeFor(400 * time.Millisecond)) // every frame's marks glow off
+	for _, at := range []draw.Pt{draw.P(0, 1), draw.P(1, 1)} {
+		f.FrameBytes("", grid, draw.Highlight("yellow", at))
+	}
+	f.FrameBytes("covered", grid,
+		draw.Poly("cyan", draw.P(0, 0), draw.P(0, 23), draw.P(2, 23), draw.P(2, 0)),
+		draw.Highlight("red", draw.P(1, 2)),
+		draw.FadeFor(2*time.Second), // this one lingers longer
+	)
+	f.Close()
+
+	b, _ := os.ReadFile(filepath.Join(dir, "search.jsonl"))
+	fmt.Print(string(b))
+	// Output:
+	// {"defaults":{"fade_ms":400}}
+	// {"frame":["S.......................","..#.....................","........................"],"n":1,"marks":[{"cells":[[0,1]],"style":"yellow"}]}
+	// {"delta":[],"h":3,"n":2,"marks":[{"cells":[[1,1]],"style":"yellow"}]}
+	// {"delta":[],"h":3,"n":3,"label":"covered","marks":[{"poly":[[0,0],[0,23],[2,23],[2,0]],"style":"cyan"},{"cells":[[1,2]],"style":"red"}],"fade_ms":2000}
+	// {"end":{"frames":3,"written":3,"dropped":0}}
 }
 
 // A heat map of numbers per cell: each frame is a [][]int, coloured on a

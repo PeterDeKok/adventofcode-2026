@@ -199,7 +199,7 @@ func heatInts[T byte | int](fr *FramesFile, label string, grid [][]T) {
 	if fr.run.typ == 'z' {
 		code = zigzag[T]
 	}
-	fr.add(label, heatRows(grid, fr.run.k, code), fr.run.String())
+	fr.add(pending{label: label, rows: heatRows(grid, fr.run.k, code), enc: fr.run.String()})
 }
 
 func (fr *FramesFile) heatFloats(label string, grid [][]float64) {
@@ -210,7 +210,7 @@ func (fr *FramesFile) heatFloats(label string, grid [][]float64) {
 	}
 	fr.defaultHeat()
 	fr.run = heatEnc{'f', 6}
-	fr.add(label, heatRows(grid, 6, floatBits), fr.run.String())
+	fr.add(pending{label: label, rows: heatRows(grid, 6, floatBits), enc: fr.run.String()})
 }
 
 // heatRows turns a grid into heat rows: k base-64 digits a cell, the code

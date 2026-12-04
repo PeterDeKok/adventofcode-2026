@@ -3,6 +3,7 @@ package draw_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/PeterDeKok/adventofcode-2026/lib/aoc"
 	"github.com/PeterDeKok/adventofcode-2026/lib/draw"
@@ -79,6 +80,26 @@ func BenchmarkFrameBytesNil(b *testing.B) {
 	benchSink = sum
 }
 
+// The grid with timing options: they are plain values, nothing to build.
+// A Highlight or Poly copies its cells, so guard those like a label.
+func BenchmarkFrameBytesNilHold(b *testing.B) {
+	sum := 0
+	for i := range b.N {
+		sum += i
+		nilFrames.FrameBytes("step", benchGrid, draw.Hold(2), draw.Fade(3))
+	}
+	benchSink = sum
+}
+
+func BenchmarkDefaultsNil(b *testing.B) {
+	sum := 0
+	for i := range b.N {
+		sum += i
+		nilFrames.Defaults(draw.Hold(2))
+	}
+	benchSink = sum
+}
+
 // A heat frame on a nil handle: the grid as it is, like FrameBytes.
 func BenchmarkHeatIntsNil(b *testing.B) {
 	sum := 0
@@ -124,6 +145,21 @@ func BenchmarkPointNil(b *testing.B) {
 		nilChart.Point("queue", float64(i), float64(i*2))
 	}
 	benchSink = sum
+}
+
+// From a day's package, as the benchmarks are, a nil handle allocates
+// nothing for timing options either: their slice stays on the stack.
+func TestNilOptionsFromAnotherPackage(t *testing.T) {
+	var f *draw.FramesFile
+	if n := testing.AllocsPerRun(100, func() {
+		f.Frame("x", benchRows, draw.Hold(2), draw.FadeFor(time.Second))
+		f.FrameBytes("x", benchGrid, draw.HoldFor(time.Second), draw.Fade(3))
+		f.FrameRunes("x", nil, draw.Hold(2))
+		f.FrameCells("x", nil, draw.Fade(2))
+		f.Defaults(draw.Hold(2), draw.Fade(1))
+	}); n != 0 {
+		t.Fatalf("%v allocations on nil", n)
+	}
 }
 
 func toRows(grid [][]byte) []string {

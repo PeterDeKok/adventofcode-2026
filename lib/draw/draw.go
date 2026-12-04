@@ -24,7 +24,15 @@
 // grid; the guard removes the call and its arguments from a speed build.
 // FrameBytes, FrameRunes and FrameCells take a [][]byte, [][]rune or
 // [][]string grid as it is, so there are no rows to build, and so do
-// HeatBytes, HeatInts and HeatFloats.
+// HeatBytes, HeatInts and HeatFloats. Frame options count as arguments:
+// Hold, HoldFor, Fade and FadeFor are plain values, but Highlight and Poly
+// copy their cells, so a call with those is worth a guard in a hot loop.
+//
+// A text frame can carry options for itself alone: Highlight cells and
+// draw a Poly outline over it (draw.P(y, x) is a cell; any type with a YX
+// method works), Hold it on screen longer, and let its marks Fade out over
+// the frames after it. Defaults sets the hold and fade for the frames that
+// do not set their own.
 //
 // Frames are stored compactly (only what changed since the frame before),
 // so redraw the whole grid every step. A run that still outgrows the file's
@@ -33,8 +41,8 @@
 // the dashboard the run finished drawing.
 //
 // The examples show the usual animation loop (Frames), palettes with glyphs,
-// a grid of cells (FrameCells), a heat map (HeatInts), a chart, and what a
-// frames file holds line by line.
+// a grid of cells (FrameCells), marks that fade (Highlight), a heat map
+// (HeatInts), a chart, and what a frames file holds line by line.
 package draw
 
 import (

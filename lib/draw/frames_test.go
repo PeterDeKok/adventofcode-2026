@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // decoded is a frame read back from a frames file.
@@ -18,6 +19,11 @@ type decoded struct {
 	label   string
 	rows    []string
 	palette map[string]any
+
+	// The defaults line in force, and the frame's own line: its marks,
+	// hold and fade are on it and belong to it alone.
+	defaults map[string]any
+	line     map[string]any
 
 	// A heat file's frame: its heat line and enc, and its cells decoded
 	// from the rows, as integers (u, z) or float32 (f6).
@@ -28,7 +34,8 @@ type decoded struct {
 }
 
 // decode plays a frames file the way the dashboard must: whole frames,
-// deltas on top of the frame before, palettes for the frames after them.
+// deltas on top of the frame before, palettes and defaults for the frames
+// after them.
 // A file whose first line is a heat line is a heat file: its rows are
 // characters like any other (deltas apply to them as text), and each
 // frame's cells are decoded from them with the enc of the last whole
@@ -36,7 +43,7 @@ type decoded struct {
 func decode(t *testing.T, p string) (frames []decoded, end map[string]any) {
 	t.Helper()
 	var cur [][]rune
-	var pal, heat map[string]any
+	var pal, heat, defs map[string]any
 	isHeat, enc := false, ""
 	for i, l := range lines(t, p) {
 		if isHeat && l["frame"] != nil && l["enc"] == nil {
@@ -55,6 +62,8 @@ func decode(t *testing.T, p string) (frames []decoded, end map[string]any) {
 			if !isHeat { // ignored in a heat file
 				pal = l["palette"].(map[string]any)
 			}
+		case l["defaults"] != nil:
+			defs = l["defaults"].(map[string]any)
 		case l["frame"] != nil:
 			if isHeat {
 				enc = l["enc"].(string)
@@ -102,7 +111,7 @@ func decode(t *testing.T, p string) (frames []decoded, end map[string]any) {
 		if l["frame"] == nil && l["delta"] == nil {
 			continue
 		}
-		f := decoded{n: int(l["n"].(float64)), palette: pal}
+		f := decoded{n: int(l["n"].(float64)), palette: pal, defaults: defs, line: l}
 		f.label, _ = l["label"].(string)
 		for _, r := range cur {
 			f.rows = append(f.rows, string(r))
@@ -449,6 +458,8 @@ func TestNilHandlesDoNotAllocate(t *testing.T) {
 		f.FrameBytes("x", b)
 		f.FrameRunes("x", r)
 		f.FrameCells("x", s)
+		f.FrameBytes("x", b, Hold(2), FadeFor(time.Second)) // timing options build nothing
+		f.Defaults(Hold(2))
 		f.Palette(nil)
 		f.Heat(Gray, Range(0, 50), ZeroOpaque)
 		f.HeatBytes("x", b)
