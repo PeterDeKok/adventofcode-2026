@@ -15,6 +15,7 @@ import (
 	"github.com/PeterDeKok/adventofcode-2026/lib/aoc"
 	"github.com/PeterDeKok/adventofcode-2026/lib/dbg"
 	"github.com/PeterDeKok/adventofcode-2026/lib/draw"
+	"github.com/PeterDeKok/adventofcode-2026/lib/geo"
 )
 
 type Grid [][]rune
@@ -54,6 +55,136 @@ func part1(lines []string) (int, error) {
 					printGrid(frames, grid, 'X', [2]int{y, x}, [2]int{y - i, x - i}, [2]int{y - i, x}, [2]int{y, x - i})
 				}
 			}
+		}
+	}
+
+	return acc, nil
+}
+
+func part2TreesList(lines []string) (acc int, err error) {
+	var frames *draw.FramesFile
+	if aoc.Drawing() {
+		frames = draw.Frames("grid")
+		defer frames.Close()
+	}
+
+	bounds := geo.Bounds{Y1: 0, Y2: len(lines) - 1, X1: 0, X2: len(lines[0]) - 1}
+	trees := make([]geo.Point, 0, 100)
+
+	// a, b, c, and d are the 4 corners of the square, starting at the right bottom corner, counterclockwise.
+	var a, b, c, d geo.Point
+	var dy, dx int
+	var tmp []geo.Point
+
+	for y, line := range lines {
+		for x, r := range line {
+			if r != '#' {
+				continue
+			}
+
+			if cap(trees) <= len(trees) {
+				tmp = make([]geo.Point, len(trees), cap(trees)+100)
+				copy(tmp[:], trees[:])
+				trees = tmp
+			}
+
+			b = geo.Point{Y: y, X: x}
+			trees = append(trees, b)
+
+			if len(trees) < 2 {
+				if aoc.Debugging() {
+					dbg.Log.Debug("first tree (y,x)", "a", b) // Yeah... `a` is named `b` here...
+				}
+				continue
+			}
+
+			a = trees[0]
+
+			if b.X <= a.X {
+				if aoc.Debugging() {
+					dbg.Log.Debug("out-of-range (y,x)", "a", a, "b", b) // Yeah... `a` is named `b` here...
+				}
+				continue
+			}
+
+			// Finish the square from the line (counter clock wise)
+			dy, dx = a.Y-b.Y, a.X-b.X
+			c.Y, c.X = b.Y+dx, b.X-dy
+			d.Y, d.X = a.Y+dx, a.X-dy
+
+			if !bounds.Contains(c) || !bounds.Contains(d) {
+				if aoc.Debugging() {
+					dbg.Log.Debug("out-of-bounds (y,x)", "a", a, "b", b, "c", c, "d", d)
+				}
+				continue
+			}
+
+			if lines[c.Y][c.X] != '#' || lines[d.Y][d.X] != '#' {
+				if aoc.Debugging() {
+					dbg.Log.Debug("not a square (y,x)", "a", a, "b", b, "c", c, "d", d)
+				}
+				continue
+			}
+
+			if aoc.Debugging() {
+				dbg.Log.Debug("found (y,x)", "a", a, "b", b, "c", c, "d", d)
+			}
+			if aoc.Drawing() {
+				frames.Frame(fmt.Sprintf("a=%s b=%s c=%s d=%s acc=%d", a, b, c, d, acc),
+					lines,
+					draw.Highlight("#c00", a, b, c, d),
+					draw.Highlight("#00c", trees...),
+					draw.Poly("#0c0", a, b, c, d),
+					draw.Fade(5),
+				)
+			}
+
+			acc++
+		}
+	}
+
+	for ia := 1; ia < len(trees); ia++ {
+		a = trees[ia]
+		for ib := ia + 1; ib < len(trees); ib++ {
+			b = trees[ib]
+
+			if a.X >= b.X {
+				continue
+			}
+
+			// Finish the square from the line (counter clock wise)
+			dy, dx = a.Y-b.Y, a.X-b.X
+			c.Y, c.X = b.Y+dx, b.X-dy
+			d.Y, d.X = a.Y+dx, a.X-dy
+
+			if !bounds.Contains(c) || !bounds.Contains(d) {
+				if aoc.Debugging() {
+					dbg.Log.Debug("out-of-bounds (y,x)", "a", a, "b", b, "c", c, "d", d)
+				}
+				continue
+			}
+
+			if lines[c.Y][c.X] != '#' || lines[d.Y][d.X] != '#' {
+				if aoc.Debugging() {
+					dbg.Log.Debug("not a square (y,x)", "a", a, "b", b, "c", c, "d", d)
+				}
+				continue
+			}
+
+			if aoc.Debugging() {
+				dbg.Log.Debug("found (y,x)", "a", a, "b", b, "c", c, "d", d)
+			}
+			if aoc.Drawing() {
+				frames.Frame(fmt.Sprintf("a=%s b=%s c=%s d=%s acc=%d", a, b, c, d, acc),
+					lines,
+					draw.Highlight("#c00", a, b, c, d),
+					draw.Highlight("#00c", trees[:ia]...),
+					draw.Poly("#0c0", a, b, c, d),
+					draw.Fade(5),
+				)
+			}
+
+			acc++
 		}
 	}
 
@@ -130,7 +261,8 @@ func solve(part int, input string) (int, error) {
 	case 1:
 		return part1(lines)
 	case 2:
-		return part2(lines)
+		_ = part2 // Keep it from complaining static checks.
+		return part2TreesList(lines)
 	}
 	return 0, fmt.Errorf("no part %d", part)
 }
