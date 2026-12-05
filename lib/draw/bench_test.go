@@ -12,7 +12,7 @@ import (
 // What drawing costs outside a draw run, per call: the handles are nil
 // there. They are package variables so the compiler cannot see that they
 // are nil, as with the handle draw.Frames returns in a day. Run them in a
-// speed build (no tags), where aoc.Drawing() is a constant false:
+// speed build (no tags), where aoc.Drawing() and aoc.DrawTag are false:
 //
 //	go test -run '^$' -bench . ./lib/draw
 var (

@@ -15,11 +15,14 @@
 // interface (an allocation for most values). An unguarded dbg.Log.Debug
 // with two values costs about 20 ns and an allocation per call, even
 // discarded; no wrapper can avoid that, as the arguments exist before any
-// code in it runs. So guard dbg.Log with `if aoc.Debugging() { /* ... */ }`
-// in hot loops: in a speed build the guard is a constant false and the
-// call and its arguments are compiled away. An Assert with only a cheap
-// condition is close to free unguarded (the passing case is inlined); one
-// with values costs like Log and wants the same guard in a hot loop.
+// code in it runs. So guard dbg.Log in hot loops: in a speed build the
+// guard leaves the call and its arguments out. Use `if aoc.DebugTag` there:
+// `if aoc.Debugging()` drops the call only after escape analysis, so a value
+// made before the guard and logged in it is still put on the heap (about
+// 10 ns and an allocation per step for a small slice). An Assert with only
+// a cheap condition is close to free unguarded (the passing case is
+// inlined); one with values costs like Log and wants the same guard in a
+// hot loop.
 package dbg
 
 import (

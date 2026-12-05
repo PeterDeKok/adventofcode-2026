@@ -5,15 +5,17 @@ runner picks the mode per run (`aoc run NN -mode speed|debug|draw`):
 
 | Mode | What the run may do | What it costs |
 | --- | --- | --- |
-| `speed` | print the answer, nothing else | nothing: debug and draw code is not in the binary |
+| `speed` | print the answer, nothing else | next to nothing: debug and draw code is not in the binary ([When to guard](#when-to-guard)) |
 | `debug` | also log to stderr and check assertions | some time per log line and check |
 | `draw` | also write frames and chart files for the dashboard | as much as you draw |
 
 The mode reaches your code twice: as build tags (none, `DEBUG`, `DEBUG,DRAW`)
-and as `AOC_MODE` at run time. `aoc.Debugging()` and `aoc.Drawing()` report the
-build tags as constants, so a block behind `if aoc.Debugging() { ... }` or
-`if aoc.Drawing() { ... }` is removed from a speed build by the compiler. By
-default samples run in `debug` and your input in `speed`.
+and as `AOC_MODE` at run time. `aoc.DebugTag` and `aoc.DrawTag` are the build
+tags as constants, and `aoc.Debugging()` and `aoc.Drawing()` return them, so a
+block behind `if aoc.Debugging() { ... }` or `if aoc.Drawing() { ... }` is
+removed from a speed build by the compiler. Removed late, though: in a hot or
+small function guard with the constant instead ([When to guard](#when-to-guard)).
+By default samples run in `debug` and your input in `speed`.
 
 Three packages:
 
@@ -31,6 +33,7 @@ Day code imports `dbg` and `draw` for the work and `aoc` for the guards.
 | assert an invariant | `dbg.Assert(x < w, "in bounds", "x", x, "w", w)` |
 | skip work unless debugging | `if aoc.Debugging() { ... }` |
 | skip work unless drawing | `if aoc.Drawing() { ... }` |
+| … in a hot or small function | `if aoc.DebugTag { ... }`, `if aoc.DrawTag { ... }` ([When to guard](#when-to-guard)) |
 | know the mode at run time | `aoc.Mode()` (`aoc.Speed`, `aoc.Debug`, `aoc.Draw`) |
 | write my own file for a run | `if dir := aoc.OutDir(); dir != "" { os.WriteFile(filepath.Join(dir, "x.txt"), ...) }` |
 | draw a grid per step | `f := draw.Frames("grid")`, then `f.Frame("step 3", rows)` every step (`rows` is a `[]string`) |
@@ -171,8 +174,8 @@ The pattern, in short:
    `FrameCells`, whichever fits how you keep it). Redraw the whole grid
    every step; only the changes are stored. Guard the call when an argument
    is built for it, like the label here.
-4. Log behind `if aoc.Debugging()`. Assertions with only a condition can
-   stand on their own.
+4. Log behind `if aoc.Debugging()` (or `if aoc.DebugTag` in a hot or small
+   function). Assertions with only a condition can stand on their own.
 
 ### Run it
 
@@ -365,10 +368,10 @@ frame starts, with earlier fading marks at their strength then.
   discards and `dbg.Assert` returns at once, but Go computes the arguments
   before the call: the condition, and the key/value pairs, boxed into
   interfaces (which allocates). No wrapper can avoid that. Guard `dbg.Log`
-  with `if aoc.Debugging()` in hot loops, and the speed build drops all of
-  it.
-- **Build tags vs `AOC_MODE`.** `aoc.Debugging()` and `aoc.Drawing()` follow
-  the build tags only. `aoc.Mode()`, `dbg` and `draw` also read `AOC_MODE`,
+  with `if aoc.DebugTag` in hot loops, and the speed build drops all of
+  it ([When to guard](#when-to-guard) says why not `aoc.Debugging()` there).
+- **Build tags vs `AOC_MODE`.** `aoc.Debugging()` and `aoc.Drawing()` (and
+  `aoc.DebugTag`, `aoc.DrawTag`) follow the build tags only. `aoc.Mode()`, `dbg` and `draw` also read `AOC_MODE`,
   for a binary built without tags. So in a binary built without tags but run
   with `AOC_MODE=draw`, unguarded `Frame` calls draw but code behind
   `if aoc.Drawing()` is gone. The runner always sets both, so this only
@@ -398,6 +401,8 @@ code. Measured per call in a speed build (no tags), on a nil handle, with
 | `c.Point("queue", x, y)`, unguarded | 0.33 | 0 |
 | `f.Frame(fmt.Sprintf("step %d", i), rows)`, rows built from a 10×10 grid | 340 | 13 |
 | `if aoc.Debugging() { dbg.Log.Debug("step", "n", i, "queue", q) }` | 0.25 | 0 |
+| the same, `q` a 2-int slice made in the loop | 10 | 1 |
+| the same with `if aoc.DebugTag` | as the loop alone | 0 |
 | `dbg.Log.Debug("step", "n", i, "queue", q)`, unguarded | 22 | 1 |
 | `dbg.Assert(i >= 0, "non-negative")` | 0.22 | 0 |
 | `dbg.Assert(i >= 0, "non-negative", "i", i, "sum", s)` | 19 | 1 |
@@ -406,6 +411,16 @@ code. Measured per call in a speed build (no tags), on a nil handle, with
 `Palette` cost 1.1–1.4 ns and `Assert` 1.2 ns.) In a loop that runs 10⁸
 times, the unguarded call on nil adds under 10 ms; building its label and
 rows adds half a minute; an unguarded `dbg.Log` two seconds.
+
+`aoc.Debugging()` and `aoc.Drawing()` are inlined calls, not constants, and
+the compiler drops the dead block only after escape analysis and inlining.
+So a value made before the guard and used in it is still moved to the heap
+(the 2-int slice row; plain numbers like `i` and `q` above are copied, so
+nothing escapes), and the dead block still counts toward the enclosing
+function's inline budget (80): one log line is about 70, enough to stop a
+small helper from inlining. `aoc.DebugTag` and `aoc.DrawTag` are constants
+and drop the block before both. Their only drawback is that editors flag
+`if aoc.DebugTag` as always true or false.
 
 The rule:
 
@@ -419,7 +434,10 @@ The rule:
   `fmt.Sprintf`, rows made from your grid, a map literal in a loop. Go
   builds them before the call, nil handle or not.
 - **Always guard `dbg.Log` in a loop**: its key/value pairs allocate even
-  when the line is discarded. An `Assert` with only a cheap condition can
+  when the line is discarded.
+- **Use `aoc.DebugTag` / `aoc.DrawTag` in hot or small functions**, and
+  `aoc.Debugging()` / `aoc.Drawing()` where a quiet editor matters more
+  than speed. An `Assert` with only a cheap condition can
   stand alone; with values it costs like `Log`, so guard it in a hot loop.
 
 ## Entrypoints per package
@@ -430,6 +448,7 @@ Read the full docs with `go doc -all ./lib/aoc` (or `dbg`, `draw`).
 
 - [`aoc.Debugging`](aoc/aoc.go): true in debug and draw builds; guard debug code.
 - [`aoc.Drawing`](aoc/aoc.go): true in draw builds; guard drawing code.
+- [`aoc.DebugTag`](aoc/debug_on.go), [`aoc.DrawTag`](aoc/draw_on.go): the same as constants; guard hot or small functions.
 - [`aoc.Mode`](aoc/aoc.go): the run's mode (`Speed`, `Debug`, `Draw`) from `AOC_MODE`, else the tags.
 - [`aoc.OutDir`](aoc/aoc.go): the run's folder (`$AOC_OUT`), or `""`.
 

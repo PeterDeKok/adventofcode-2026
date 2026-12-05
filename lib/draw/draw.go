@@ -22,6 +22,9 @@
 // computes the arguments before the call, so guard every call that builds
 // something for it, such as a label from fmt.Sprintf or rows from your
 // grid; the guard removes the call and its arguments from a speed build.
+// In a hot or small function guard with `if aoc.DrawTag` instead: with
+// Drawing the dead block can still move values to the heap and count
+// against inlining (see aoc.Drawing).
 // FrameBytes, FrameRunes and FrameCells take a [][]byte, [][]rune or
 // [][]string grid as it is, so there are no rows to build, and so do
 // HeatBytes, HeatInts and HeatFloats. Frame options count as arguments:

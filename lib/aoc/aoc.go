@@ -9,10 +9,11 @@
 // change on the runner's side touches this package alone.
 //
 // The mode arrives twice. At build time as tags ({tags} in aoc.toml: none
-// for speed, DEBUG for debug, DEBUG,DRAW for draw), which Debugging and
-// Drawing report, so `if aoc.Debugging() { /* ... */ }` is compiled away in a speed
-// build. At run time as AOC_MODE, which Mode reads; it also covers a build
-// made without the tags.
+// for speed, DEBUG for debug, DEBUG,DRAW for draw), which DebugTag and
+// DrawTag hold and Debugging and Drawing report, so the code behind
+// `if aoc.Debugging() { /* ... */ }` is left out of a speed build. At run
+// time as AOC_MODE, which Mode reads; it also covers a build made without
+// the tags.
 package aoc
 
 import (
@@ -66,16 +67,19 @@ func Mode() RunMode {
 	return Speed
 }
 
-// Debugging reports whether this is a debug or draw build (the DEBUG tag).
-// The tag is a constant behind it and the call is inlined, so
-// `if aoc.Debugging() { /* ... */ }` costs nothing in a speed build. It is a
-// function so editors don't flag the condition as always true or false.
-func Debugging() bool { return debugTag }
+// Debugging reports whether this is a debug or draw build: DebugTag, behind
+// a function so editors don't flag `if aoc.Debugging()` as always true or
+// false. The block it guards is left out of a speed build, but not for
+// free: the compiler removes it only after escape analysis and inlining
+// have run, so a value the block uses can still be moved to the heap, and
+// the block still counts toward the enclosing function's inline budget.
+// In a hot or small function, guard with `if aoc.DebugTag` instead.
+func Debugging() bool { return DebugTag }
 
-// Drawing reports whether this is a draw build (the DRAW tag). Like
-// Debugging, `if aoc.Drawing() { /* ... */ }` costs nothing in speed and debug
-// builds.
-func Drawing() bool { return drawTag }
+// Drawing reports whether this is a draw build: DrawTag, behind a function
+// like Debugging and with the same cost in speed and debug builds. In a hot
+// or small function, guard with `if aoc.DrawTag` instead.
+func Drawing() bool { return DrawTag }
 
 // OutDir is the folder the runner keeps with the run ($AOC_OUT), or "" when
 // there is none: benchmarks, and runs outside the runner.

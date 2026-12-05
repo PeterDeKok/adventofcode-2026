@@ -30,9 +30,9 @@ func ExampleMode() {
 	// mode: debug
 }
 
-// Guard costly checks with Debugging: in a speed build the condition is a
-// constant false and the whole block is compiled away, so the hot path pays
-// nothing for it.
+// Guard costly checks with Debugging: in a speed build the block is left
+// out of the binary. In a hot or small function, guard with aoc.DebugTag
+// instead; Debugging explains why.
 func ExampleDebugging() {
 	crates := []int{3, 1, 4, 1, 5, 9, 2, 6}
 	total := 0
