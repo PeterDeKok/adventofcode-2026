@@ -39,11 +39,11 @@ aoc submit 1     # submit the latest answer (asks first)
 |----:|:-----:|-------:|-------:|
 | [1](https://adventofcode.com/2026/day/1) | ★★ | 94 µs | 99 µs |
 | [2](https://adventofcode.com/2026/day/2) | ★★ | 22 µs | 8.2 µs |
-| [3](https://adventofcode.com/2026/day/3) | ★★ | 384 µs | 7.3 ms |
-| [4](https://adventofcode.com/2026/day/4) | ★★ | 561 µs | 6.3 ms |
+| [3](https://adventofcode.com/2026/day/3) | ★★ | 386 µs | 7.3 ms |
+| [4](https://adventofcode.com/2026/day/4) | ★★ | 549 µs | 6.3 ms |
 | [5](https://adventofcode.com/2026/day/5) | ★★ | 49 µs | 4.4 ms |
 | [6](https://adventofcode.com/2026/day/6) | ★★ | 1.8 ms | 1.9 ms |
-| **Total** | **12**/24 | **3.0 ms** | **20 ms** |
+| **Total** | **12**/24 | **2.9 ms** | **20 ms** |
 
 Times: the solve call alone, timed inside the process by aoc's timing harness (no process start-up); median of 10 measured runs of the main solution on my input (`aoc bench`), each in its own fresh VM after 2 warmup calls there.
 <!-- /aoc:stats -->
