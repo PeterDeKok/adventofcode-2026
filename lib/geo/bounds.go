@@ -7,7 +7,7 @@ type Bounds struct {
 }
 
 func (b Bounds) String() string {
-	return fmt.Sprintf("(%d, %d) -> (%d, %d)", b.X1, b.Y1, b.X2, b.Y2)
+	return fmt.Sprintf("(%d, %d) -> (%d, %d)", b.Y1, b.X1, b.Y2, b.X2)
 }
 
 func (b Bounds) Contains(p Point) bool {

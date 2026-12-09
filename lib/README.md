@@ -28,7 +28,7 @@ Day code imports `dbg` and `draw` for the work and `aoc` for the guards.
 Next to them are the owner's solving helpers, documented in their own code
 rather than here:
 
-- `geo`: grid points, directions, Manhattan distance and bounds.
+- `geo`: grid points, directions, Manhattan distance and bounds. A `Point` is a plain `(Y, X)`; its zero value is the origin, so absence is expressed by the caller (comma-ok, map lookup).
 - `calc`: small integer helpers (`MustInt`, `AbsInt`).
 - `mtrx`: the 8 symmetries of the square grid, and transforms built on them.
 - `search`: breadth-first search, with or without the trail.
