@@ -88,7 +88,7 @@ func part2TreesList(lines []string) (acc int, err error) {
 				trees = tmp
 			}
 
-			b = geo.Point{Y: y, X: x}
+			b = geo.P(y, x)
 			trees = append(trees, b)
 
 			if len(trees) < 2 {
