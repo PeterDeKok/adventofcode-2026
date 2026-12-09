@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,28 +62,63 @@ func solve(part int, input string) (int, error) {
 		}
 		return acc, nil
 	case 2:
-		cnt := make(map[rune]int)
+		// Waypoints: roygbv
+
+		// [r]vrvbvg -> [r]rvvvbg
+		// 656655
+		// len(6)*count(waypoints=6) - count(waypoints=6) + r(1) - count(unseenfromback=oy=2)
+
+		seen := make(map[rune]struct{}, 6)
 		for _, c := range lines[0] {
-			cnt[c]++
+			seen[c] = struct{}{}
 		}
 
-		var acc int
+		if aoc.DebugTag {
+			chars := make([]rune, 0, len(waypoints))
 
-		prev := waypointMap['r']
-		for _, c := range "rvbgyo" {
-			if cnt[c] == 0 {
-				continue
+			if _, ok := seen['r']; ok {
+				chars = append(chars, 'r')
 			}
-			if cnt[c] > 1 {
-				acc += (cnt[c] - 1) * len(waypoints)
+			for _, c := range slices.Backward([]rune(waypoints)[1:]) {
+				if _, ok := seen[c]; ok {
+					chars = append(chars, c)
+				}
 			}
-			cur := waypointMap[c]
-			if cur == prev {
-				acc += len(waypoints)
+			waypointsInLargestStepOrder := []rune(waypoints)[1:]
+			slices.Reverse(waypointsInLargestStepOrder)
+			waypointsInLargestStepOrder = append([]rune(waypoints)[:1], waypointsInLargestStepOrder...)
+			dbg.Log.Debug("seen", "chars", string(chars), "all-waypoints", string(waypointsInLargestStepOrder))
+		}
+
+		acc := len(lines[0])*len(waypoints) - len(waypoints)
+
+		if aoc.DebugTag {
+			dbg.Log.Debug("generic acc", "acc", acc,
+				"len(line)*len(waypoints) - len(waypoints)", fmt.Sprintf("len(%d)*len(%d) - len(%d)", len(lines[0]), len(waypoints), len(waypoints)))
+		}
+
+		if _, ok := seen['r']; ok {
+			acc++
+			if aoc.DebugTag {
+				dbg.Log.Debug("adjust for having reds", "acc", acc, "c", "r")
+			}
+		}
+
+		for _, c := range []rune(waypoints)[1:] {
+			// Fix the generic math that subtracts for each 'jump' to the next char.
+			// A missing waypoint in the middle does not affect the distance,
+			// a missing waypoint at the end does.
+			if _, ok := seen[c]; !ok {
+				acc++
+				if aoc.DebugTag {
+					dbg.Log.Debug("check ending: adjust for missing chars", "acc", acc, "c", string(c))
+				}
 			} else {
-				acc += (len(waypoints) - prev + cur) % len(waypoints)
+				if aoc.DebugTag {
+					dbg.Log.Debug("check ending: done", "acc", acc, "c", string(c))
+				}
+				break
 			}
-			prev = cur
 		}
 
 		return acc, nil

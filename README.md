@@ -38,7 +38,7 @@ aoc submit 1     # submit the latest answer (asks first)
 | Day | Stars | Part 1 | Part 2 |
 |----:|:-----:|-------:|-------:|
 | [1](https://adventofcode.com/2026/day/1) | ★★ | 94 µs | 99 µs |
-| [2](https://adventofcode.com/2026/day/2) | ★★ | 22 µs | 8.9 µs |
+| [2](https://adventofcode.com/2026/day/2) | ★★ | 22 µs | 8.2 µs |
 | [3](https://adventofcode.com/2026/day/3) | ★★ | 384 µs | 7.3 ms |
 | [4](https://adventofcode.com/2026/day/4) | ★★ | 561 µs | 6.3 ms |
 | [5](https://adventofcode.com/2026/day/5) | ★★ | 49 µs | 4.4 ms |
