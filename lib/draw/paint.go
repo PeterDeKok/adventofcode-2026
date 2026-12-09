@@ -29,13 +29,14 @@ func Paint(text, style string) string {
 func sgr(style string) string {
 	var codes []string
 	for s := range strings.FieldsSeq(strings.ToLower(style)) {
+		code, named := ansiNames[s]
 		switch {
 		case s == "bold":
 			codes = append(codes, "1")
 		case s == "dim":
 			codes = append(codes, "2")
-		case ansiNames[s] != 0:
-			codes = append(codes, strconv.Itoa(ansiNames[s]))
+		case named:
+			codes = append(codes, strconv.Itoa(code))
 		case len(s) == 7 && s[0] == '#':
 			v, err := strconv.ParseUint(s[1:], 16, 32)
 			if err != nil {

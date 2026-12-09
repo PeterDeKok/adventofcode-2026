@@ -89,3 +89,30 @@ func ExampleOutDir() {
 		_ = os.WriteFile(filepath.Join(dir, "rooms.txt"), []byte(report), 0o644)
 	}
 }
+
+// Use the real puzzle's constant as the default, and give the sample the
+// example's in its params (steps = 6). A run on your input has no params,
+// so it gets 64. Read the param once, before the loop.
+func ExampleParam() {
+	steps := aoc.Param("steps", 64)
+
+	reached := 1
+	for range steps {
+		reached += 2
+	}
+	fmt.Println("reached:", reached)
+}
+
+// A param that is not one number ("11,7"): read it as a string and parse it.
+func ExampleParamString() {
+	w, h, _ := strings.Cut(aoc.ParamString("size", "101,103"), ",")
+	fmt.Println("grid:", w, "by", h)
+}
+
+// Tell a sample run from one on your input, e.g. to print more about a
+// small example.
+func ExampleSample() {
+	if aoc.Sample() {
+		fmt.Println("a sample: small enough to print the whole grid")
+	}
+}

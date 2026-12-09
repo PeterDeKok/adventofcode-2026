@@ -1,6 +1,7 @@
 // Package dbg is debug output for a solution: Log for log lines on stderr,
 // Assert for invariants. Both work in debug and draw runs and are silent in
-// a speed run. lib/README.md shows them in a whole day.
+// a speed run, except that a DEBUG build always asserts (see Assert).
+// lib/README.md shows them in a whole day.
 //
 // Log is a *slog.Logger: dbg.Log.Debug("step", "n", n). Assert panics
 // with its message and key/value pairs: dbg.Assert(x < w, "in bounds", "x", x).
@@ -20,9 +21,13 @@
 // `if aoc.Debugging()` drops the call only after escape analysis, so a value
 // made before the guard and logged in it is still put on the heap (about
 // 10 ns and an allocation per step for a small slice). An Assert with only
-// a cheap condition is close to free unguarded (the passing case is
-// inlined); one with values costs like Log and wants the same guard in a
-// hot loop.
+// a cheap condition is close to free unguarded at run time (the passing
+// case is inlined), but that inlined call costs about 64 of the caller's
+// inline budget of 80: one unguarded Assert can stop a small helper from
+// being inlined (a helper of cost 26 goes to 97), so in a small hot helper
+// guard it with `if aoc.DebugTag` as well, which keeps the helper as cheap
+// as without it in a speed build. One with values costs like Log and wants
+// the same guard in a hot loop.
 package dbg
 
 import (
@@ -38,7 +43,6 @@ import (
 // Log writes JSON log lines to stderr in debug and draw runs, from level
 // Debug up, and discards everything in a speed run.
 var Log = newLogger(aoc.Mode(), os.Stderr)
-var _ = Log
 
 func newLogger(m aoc.RunMode, w io.Writer) *slog.Logger {
 	if m == aoc.Speed {
@@ -48,9 +52,12 @@ func newLogger(m aoc.RunMode, w io.Writer) *slog.Logger {
 }
 
 // Assert panics with msg and the key/value args when ok is false, in debug
-// and draw runs; in a speed run it does nothing. When ok is true it
-// returns at once, and that check is inlined into the caller; but ok and
-// args are computed before the call, see the package doc.
+// and draw runs, and in any run of a DEBUG build: with the DEBUG tag it
+// panics even when AOC_MODE=speed. Only a speed run of a build without the
+// tag ignores a failure. When ok is true it returns at once, and that check
+// is inlined into the caller; but ok and args are computed before the
+// call, and the inlined call takes most of the caller's inline budget, see
+// the package doc.
 func Assert(ok bool, msg string, args ...any) {
 	if ok {
 		return

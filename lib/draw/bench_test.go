@@ -23,9 +23,10 @@ var (
 		[]byte(".........."), []byte("......#..."), []byte(".........."), []byte(".........#"),
 		[]byte("...#......"), []byte(".........."),
 	}
-	benchRows = []string{"..........", "....#.....", "..S......."}
-	benchHeat = [][]int{{0, 1, 2, 3}, {4, 5, 6, 7}, {8, 9, 10, 11}}
-	benchSink int
+	benchRows   = []string{"..........", "....#.....", "..S......."}
+	benchHeat   = [][]int{{0, 1, 2, 3}, {4, 5, 6, 7}, {8, 9, 10, 11}}
+	benchLabels = draw.LabelGrid("", [][]string{{"a", "b"}, {"", "c"}})
+	benchSink   int
 )
 
 // The loop without any drawing, to compare against.
@@ -110,6 +111,27 @@ func BenchmarkHeatIntsNil(b *testing.B) {
 	benchSink = sum
 }
 
+// Labels made once (a static set, such as a grid of names) and passed to
+// every frame: nothing is built per call.
+func BenchmarkHeatIntsNilLabels(b *testing.B) {
+	sum := 0
+	for i := range b.N {
+		sum += i
+		nilFrames.HeatInts("step", benchHeat, benchLabels)
+	}
+	benchSink = sum
+}
+
+// A Label made in the loop copies its cell, nil handle or not: guard it.
+func BenchmarkFrameBytesNilLabel(b *testing.B) {
+	sum := 0
+	for i := range b.N {
+		sum += i
+		nilFrames.FrameBytes("step", benchGrid, draw.Label("red", draw.P(i%10, 3), "S"))
+	}
+	benchSink = sum
+}
+
 func BenchmarkHeatBytesNil(b *testing.B) {
 	sum := 0
 	for i := range b.N {
@@ -157,6 +179,10 @@ func TestNilOptionsFromAnotherPackage(t *testing.T) {
 		f.FrameRunes("x", nil, draw.Hold(2))
 		f.FrameCells("x", nil, draw.Fade(2))
 		f.Defaults(draw.Hold(2), draw.Fade(1))
+		f.HeatInts("x", benchHeat, benchLabels, draw.Hold(2))
+		f.HeatBytes("x", benchGrid, benchLabels)
+		f.HeatFloats("x", nil, draw.Fade(1), benchLabels)
+		f.FrameBytes("x", benchGrid, benchLabels)
 	}); n != 0 {
 		t.Fatalf("%v allocations on nil", n)
 	}

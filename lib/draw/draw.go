@@ -28,14 +28,16 @@
 // FrameBytes, FrameRunes and FrameCells take a [][]byte, [][]rune or
 // [][]string grid as it is, so there are no rows to build, and so do
 // HeatBytes, HeatInts and HeatFloats. Frame options count as arguments:
-// Hold, HoldFor, Fade and FadeFor are plain values, but Highlight and Poly
-// copy their cells, so a call with those is worth a guard in a hot loop.
+// Hold, HoldFor, Fade and FadeFor are plain values, but Highlight, Poly,
+// Label, Labels and LabelGrid copy their cells, so a call with those is
+// worth a guard in a hot loop.
 //
 // A text frame can carry options for itself alone: Highlight cells and
 // draw a Poly outline over it (draw.P(y, x) is a cell; any type with a YX
-// method works), Hold it on screen longer, and let its marks Fade out over
-// the frames after it. Defaults sets the hold and fade for the frames that
-// do not set their own.
+// method works), put text on cells with Label, Labels or LabelGrid, Hold
+// it on screen longer, and let its marks Fade out over the frames after
+// it. Defaults sets the hold and fade for the frames that do not set their
+// own. A heat frame takes the label options only.
 //
 // Frames are stored compactly (only what changed since the frame before),
 // so redraw the whole grid every step. A run that still outgrows the file's
@@ -44,8 +46,9 @@
 // the dashboard the run finished drawing.
 //
 // The examples show the usual animation loop (Frames), palettes with glyphs,
-// a grid of cells (FrameCells), marks that fade (Highlight), a heat map
-// (HeatInts), a chart, and what a frames file holds line by line.
+// a grid of cells (FrameCells), marks that fade (Highlight), labels on
+// cells (Labels), a heat map (HeatInts) and one with labels (LabelGrid), a
+// chart, and what a frames file holds line by line.
 package draw
 
 import (
@@ -214,7 +217,9 @@ func Chart(name string) *ChartFile {
 
 // Point adds a point (x, y) to series: Point("queue", step, len(queue))
 // draws the queue's length over the steps. On nil it returns at once, and
-// the check is inlined into the caller.
+// the check is inlined into the caller: quick, but about 78 of the caller's
+// inline budget of 80, so in a small hot helper guard it with
+// `if aoc.DrawTag` (see Frame).
 func (c *ChartFile) Point(series string, x, y float64) {
 	if c == nil {
 		return

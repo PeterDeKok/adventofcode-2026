@@ -53,28 +53,62 @@ func (fr *FramesFile) Heat(scale HeatScale, opts ...HeatOption) {
 // returns, so the grid may change after the call. On nil it returns at
 // once, and that check is inlined into the caller. Ragged and empty rows
 // are fine. Only what changed since the last frame is written.
-func (fr *FramesFile) HeatBytes(label string, grid [][]byte) {
+//
+// Options put text on cells of this frame: Label, Labels and LabelGrid
+// (draw.LabelGrid("", names) names every cell). The viewer draws a label
+// in place of the cell's value. Other frame options (Highlight, Poly,
+// Hold, Fade) are for text frames: on a heat frame they are dropped, and
+// the first time is said on stderr.
+func (fr *FramesFile) HeatBytes(label string, grid [][]byte, opts ...FrameOption) {
 	if fr == nil {
 		return
 	}
-	heatInts(fr, label, grid)
+	fr.heatBytes(label, grid, opts)
 }
 
 // HeatInts is HeatBytes for a grid of ints, negative ones too.
-func (fr *FramesFile) HeatInts(label string, grid [][]int) {
+func (fr *FramesFile) HeatInts(label string, grid [][]int, opts ...FrameOption) {
 	if fr == nil {
 		return
 	}
-	heatInts(fr, label, grid)
+	fr.heatInts(label, grid, opts)
 }
 
 // HeatFloats is HeatBytes for a grid of float64s, stored as float32 (about
 // 7 significant digits). NaN and ±Inf are not drawn.
-func (fr *FramesFile) HeatFloats(label string, grid [][]float64) {
+func (fr *FramesFile) HeatFloats(label string, grid [][]float64, opts ...FrameOption) {
 	if fr == nil {
 		return
 	}
-	fr.heatFloats(label, grid)
+	fr.heatFloats(label, grid, opts)
+}
+
+// heatBytes and heatInts are HeatBytes and HeatInts past the nil check.
+// They gather the options before the generic heatGrid, as frameBytes and
+// frameRunes do: opts passed into a generic function would be moved to the
+// heap even on a nil handle.
+func (fr *FramesFile) heatBytes(label string, grid [][]byte, opts []FrameOption) {
+	o, dropped := collectLabels(opts)
+	heatGrid(fr, label, grid, o, dropped)
+}
+
+func (fr *FramesFile) heatInts(label string, grid [][]int, opts []FrameOption) {
+	o, dropped := collectLabels(opts)
+	heatGrid(fr, label, grid, o, dropped)
+}
+
+// heatFrame reports whether a heat frame goes on (f.mu held), and says on
+// stderr, once per file, that options other than labels were dropped.
+func (fr *FramesFile) heatFrame(dropped bool) bool {
+	if fr.f.afterClose() || !fr.is(heatFrames) {
+		return false
+	}
+	if dropped && !fr.heatOpts {
+		fr.heatOpts = true
+		_, _ = fmt.Fprintf(os.Stderr, "draw: %s holds heat frames; frame options other than labels sent with them are dropped\n", fr.f.name)
+	}
+	fr.defaultHeat()
+	return true
 }
 
 // heatLine is the heat line of a heat file (see Heat frames in frames.go).
@@ -176,14 +210,14 @@ func unsigned[T byte | int](v T) uint64 { return uint64(v) }
 
 func floatBits(v float64) uint64 { return uint64(math.Float32bits(float32(v))) }
 
-// heatInts is HeatBytes and HeatInts past the nil check.
-func heatInts[T byte | int](fr *FramesFile, label string, grid [][]T) {
+// heatGrid adds a heat frame of integers, with its label options o; dropped
+// says other options were given.
+func heatGrid[T byte | int](fr *FramesFile, label string, grid [][]T, o frameOpts, dropped bool) {
 	fr.f.mu.Lock()
 	defer fr.f.mu.Unlock()
-	if fr.f.afterClose() || !fr.is(heatFrames) {
+	if !fr.heatFrame(dropped) {
 		return
 	}
-	fr.defaultHeat()
 	lo, hi, seen := 0, 0, false
 	for _, row := range grid {
 		for _, v := range row {
@@ -199,18 +233,18 @@ func heatInts[T byte | int](fr *FramesFile, label string, grid [][]T) {
 	if fr.run.typ == 'z' {
 		code = zigzag[T]
 	}
-	fr.add(pending{label: label, rows: heatRows(grid, fr.run.k, code), enc: fr.run.String()})
+	fr.add(pending{label: label, rows: heatRows(grid, fr.run.k, code), enc: fr.run.String(), opts: o})
 }
 
-func (fr *FramesFile) heatFloats(label string, grid [][]float64) {
+func (fr *FramesFile) heatFloats(label string, grid [][]float64, opts []FrameOption) {
+	o, dropped := collectLabels(opts)
 	fr.f.mu.Lock()
 	defer fr.f.mu.Unlock()
-	if fr.f.afterClose() || !fr.is(heatFrames) {
+	if !fr.heatFrame(dropped) {
 		return
 	}
-	fr.defaultHeat()
 	fr.run = heatEnc{'f', 6}
-	fr.add(pending{label: label, rows: heatRows(grid, 6, floatBits), enc: fr.run.String()})
+	fr.add(pending{label: label, rows: heatRows(grid, 6, floatBits), enc: fr.run.String(), opts: o})
 }
 
 // heatRows turns a grid into heat rows: k base-64 digits a cell, the code

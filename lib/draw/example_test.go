@@ -194,6 +194,66 @@ func ExampleFramesFile_HeatInts() {
 	// {"end":{"frames":4,"written":4,"dropped":0}}
 }
 
+// Labels put text longer than a character on cells, here the distance of
+// each reached cell on a breadth-first search's frontier. Each Labels
+// option is one group with one style ("" is automatic), listed cell by
+// cell under "labels"; like marks they belong to their frame alone, so the
+// second frame, whose rows did not change, is an empty delta with its own
+// labels.
+func ExampleLabels() {
+	dir, _ := os.MkdirTemp("", "aoc-draw-example")
+	defer func() { _ = os.RemoveAll(dir) }()
+	defer func(mode, out string) {
+		_ = os.Setenv("AOC_MODE", mode)
+		_ = os.Setenv("AOC_OUT", out)
+	}(os.Getenv("AOC_MODE"), os.Getenv("AOC_OUT"))
+	_ = os.Setenv("AOC_MODE", "draw")
+	_ = os.Setenv("AOC_OUT", dir)
+
+	grid := []string{"S.......................", "........................", "........................"}
+	f := draw.Frames("bfs")
+	f.Frame("10", grid, draw.Labels("", draw.L(0, 9, "9"), draw.L(1, 8, "9"), draw.L(2, 7, "9")))
+	f.Frame("11", grid,
+		draw.Labels("", draw.L(1, 9, "10"), draw.L(2, 8, "10")),
+		draw.Label("red", draw.P(2, 9), "11!"))
+	f.Close()
+
+	b, _ := os.ReadFile(filepath.Join(dir, "bfs.jsonl"))
+	fmt.Print(string(b))
+	// Output:
+	// {"frame":["S.......................","........................","........................"],"n":1,"label":"10","labels":[{"cells":[[0,9,"9"],[1,8,"9"],[2,7,"9"]]}]}
+	// {"delta":[],"h":3,"n":2,"label":"11","labels":[{"cells":[[1,9,"10"],[2,8,"10"]]},{"cells":[[2,9,"11!"]],"style":"red"}]}
+	// {"end":{"frames":2,"written":2,"dropped":0}}
+}
+
+// Heat frames take labels too (and no other frame option): the viewer
+// draws a label in place of the cell's value. LabelGrid labels from a
+// [][]string, leaving out the "" cells; the file still lists the cells it
+// keeps one by one.
+func ExampleLabelGrid() {
+	dir, _ := os.MkdirTemp("", "aoc-draw-example")
+	defer func() { _ = os.RemoveAll(dir) }()
+	defer func(mode, out string) {
+		_ = os.Setenv("AOC_MODE", mode)
+		_ = os.Setenv("AOC_OUT", out)
+	}(os.Getenv("AOC_MODE"), os.Getenv("AOC_OUT"))
+	_ = os.Setenv("AOC_MODE", "draw")
+	_ = os.Setenv("AOC_OUT", dir)
+
+	load := [][]int{{3, 0, 12}, {0, 7, 0}}
+	names := [][]string{{"A1", "", "C1"}, {"", "B2", ""}}
+	f := draw.Frames("racks")
+	f.HeatInts("load", load, draw.LabelGrid("", names))
+	f.Close()
+
+	b, _ := os.ReadFile(filepath.Join(dir, "racks.jsonl"))
+	fmt.Print(string(b))
+	// Output:
+	// {"heat":{"scale":"gyr","zero":"clear"}}
+	// {"frame":["DAM","AHA"],"n":1,"enc":"u1","label":"load","labels":[{"cells":[[0,0,"A1"],[0,2,"C1"],[1,1,"B2"]]}]}
+	// {"end":{"frames":1,"written":1,"dropped":0}}
+}
+
 // Paint colours text with ANSI codes, for a one-off colour inside a frame's
 // row without a palette entry (or for stderr).
 func ExamplePaint() {

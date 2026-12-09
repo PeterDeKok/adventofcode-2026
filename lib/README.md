@@ -17,13 +17,21 @@ removed from a speed build by the compiler. Removed late, though: in a hot or
 small function guard with the constant instead ([When to guard](#when-to-guard)).
 By default samples run in `debug` and your input in `speed`.
 
-Three packages:
+Three packages for the modes:
 
-- `aoc`: which mode is this, and where may the run write files.
+- `aoc`: which mode is this, where may the run write files, and the sample's params.
 - `dbg`: log lines and assertions on stderr.
 - `draw`: frames (an animated grid, as text or as a heat map) and charts, shown in the dashboard.
 
 Day code imports `dbg` and `draw` for the work and `aoc` for the guards.
+
+Next to them are the owner's solving helpers, documented in their own code
+rather than here:
+
+- `geo`: grid points, directions, Manhattan distance and bounds.
+- `calc`: small integer helpers (`MustInt`, `AbsInt`).
+- `mtrx`: the 8 symmetries of the square grid, and transforms built on them.
+- `search`: breadth-first search, with or without the trail.
 
 ## I want to… → use…
 
@@ -36,6 +44,7 @@ Day code imports `dbg` and `draw` for the work and `aoc` for the guards.
 | … in a hot or small function | `if aoc.DebugTag { ... }`, `if aoc.DrawTag { ... }` ([When to guard](#when-to-guard)) |
 | know the mode at run time | `aoc.Mode()` (`aoc.Speed`, `aoc.Debug`, `aoc.Draw`) |
 | write my own file for a run | `if dir := aoc.OutDir(); dir != "" { os.WriteFile(filepath.Join(dir, "x.txt"), ...) }` |
+| use the example's constant on a sample, the real one on my input | `steps := aoc.Param("steps", 64)`; `aoc.ParamString`, `aoc.Sample()`. See [Sample params](#sample-params) |
 | draw a grid per step | `f := draw.Frames("grid")`, then `f.Frame("step 3", rows)` every step (`rows` is a `[]string`) |
 | draw a grid I keep as `[][]byte` | `f.FrameBytes("step 3", grid)`: no rows to build |
 | … as `[][]rune` | `f.FrameRunes("step 3", grid)` |
@@ -43,6 +52,9 @@ Day code imports `dbg` and `draw` for the work and `aoc` for the guards.
 | colour cells by character | `f.Palette(map[rune]string{'#': "grey block", 'O': "red"})` |
 | highlight cells on one frame | `f.FrameBytes("step 3", grid, draw.Highlight("red", draw.P(y, x)))`. See [Marks and timing](#marks-and-timing) |
 | outline an area on one frame | `draw.Poly("cyan", draw.P(0, 0), draw.P(0, 9), draw.P(4, 9))` as a frame option |
+| put text (a number, a name) on a cell | `draw.Label("", draw.P(y, x), "12")` as a frame option; many: `draw.Labels("red", draw.L(y, x, "12"), ...)`. See [Labels](#labels) |
+| … on every cell of a grid | `draw.LabelGrid("", names)` with `names` a `[][]string` (`""` leaves a cell out) |
+| … on a heat map's cells | the same options on `HeatInts`, `HeatBytes`, `HeatFloats`: the label replaces the cell's value |
 | show a frame longer | `draw.Hold(5)` (ticks of the player) or `draw.HoldFor(time.Second)` as a frame option |
 | let marks glow off instead of vanish | `draw.Fade(10)` or `draw.FadeFor(500*time.Millisecond)` as a frame option |
 | … for every frame | `f.Defaults(draw.Hold(2), draw.FadeFor(time.Second))` once, after opening |
@@ -175,7 +187,9 @@ The pattern, in short:
    every step; only the changes are stored. Guard the call when an argument
    is built for it, like the label here.
 4. Log behind `if aoc.Debugging()` (or `if aoc.DebugTag` in a hot or small
-   function). Assertions with only a condition can stand on their own.
+   function). Assertions with only a condition can stand on their own in a
+   loop like this one; inside a small helper you want inlined, put them
+   behind `if aoc.DebugTag` too ([When to guard](#when-to-guard)).
 
 ### Run it
 
@@ -236,6 +250,11 @@ f.HeatInts("step 3", grid) // grid is a [][]int; HeatBytes and HeatFloats alike
 - `Heat` is optional: without it the first heat frame uses
   `GreenYellowRed`, the viewer's range and clear zeros. Called again later,
   it changes the colours for the frames after it.
+- **Labels**: heat frames take `draw.Label`, `draw.Labels` and
+  `draw.LabelGrid` after the grid, and the viewer draws a label in place of
+  the cell's value ([Labels](#labels)). No other frame option works on a
+  heat frame yet: Highlight, Poly, Hold and Fade are dropped there, and
+  stderr says so once.
 
 `HeatInts` takes any ints, negative ones too, and stores each cell in as
 few characters as the frame needs: one while every value is 0..63, two up
@@ -322,18 +341,57 @@ f.FrameBytes("step 3", grid,
   shows where something has been without redrawing it.
 - Of the hold options the last one given wins, and the same for fade.
 - **`f.Defaults(...)`** sets the hold and fade for the frames after it that
-  do not set their own (marks given to it are ignored). A later call
+  do not set their own (marks and labels given to it are ignored; heat
+  files do not take it yet). A later call
   replaces it; `f.Defaults()` goes back to 1 tick and no fade.
 - Marks are stored with their frame only, not carried to the next one.
   A frame whose grid did not change costs a few bytes plus its marks, so a
   step that only moves a highlight is cheap. Frames that thinning drops
   lose their marks with them.
-- Hold and fade options cost nothing to pass on a nil handle; `Highlight`
-  and `Poly` copy their cells, so guard calls with them in a hot loop.
-- Heat frames take no options (yet).
+- Hold and fade options cost nothing to pass on a nil handle; `Highlight`,
+  `Poly` and the label options copy their cells, so guard calls with them
+  in a hot loop (or build a fixed label set once, outside the loop).
+- Heat frames take only the label options ([Labels](#labels)); the others
+  are dropped there, said once on stderr.
 
 The draw tab plays the timing when playing; paused, it shows the moment a
 frame starts, with earlier fading marks at their strength then.
+
+### Labels
+
+A text cell is one character, and a heat cell shows only its number. A
+label puts text of any length on a cell of one frame: a distance, a name,
+a count. Labels are frame options, on text and heat frames alike:
+
+```go
+f.FrameBytes("step 3", grid,
+	draw.Label("", draw.P(y, x), strconv.Itoa(dist)),          // one cell, automatic colour
+	draw.Labels("red", draw.L(2, 5, "12"), draw.L(3, 1, "B")), // many cells, one style
+)
+f.HeatInts("load", load, draw.LabelGrid("", names)) // names[y][x] on each cell; "" leaves it out
+```
+
+- **Drawn over the cell**, centred and shrunk to fit; too small to read,
+  it waits for zoom, and hovering shows it whole. On a text frame the
+  character underneath is covered; on a heat frame the cell keeps its
+  colour and the label replaces its value.
+- **`style`** is a colour as for `Highlight`, or `""` for automatic: the
+  view's foreground on text frames, black or white against the cell on
+  heat frames.
+- **One option is one group**: groups are drawn in the order given, later
+  ones on top. Empty text is left out, and an option with nothing left adds
+  nothing. Cells are `draw.P(y, x)` or any `YXer` for `Label`, and
+  `draw.L(y, x, text)` (a `draw.CellLabel`) for `Labels`.
+- **Per frame**, like marks: not carried to the next frame, and they do
+  not fade. A frame where only the labels changed is a few bytes plus its
+  labels. Thinning keeps or drops them with their frame.
+- **`LabelGrid`** copies the cells it keeps, so reuse the grid freely, but
+  the file still lists every labelled cell (about 10 bytes plus the text,
+  each, every frame): a label on every cell of a big grid on every frame
+  adds up against the [budget](#things-that-trip-people-up).
+- Text is stored as given: lib/draw does not cut it short. The public view
+  of the dashboard does not draw labels on text frames (they could show
+  the input next to the masked characters).
 
 ## Things that trip people up
 
@@ -398,6 +456,8 @@ code. Measured per call in a speed build (no tags), on a nil handle, with
 | `f.FrameBytes("step", grid)`, unguarded | 0.30 | 0 |
 | `f.FrameBytes("step", grid, draw.Hold(2), draw.Fade(3))`, unguarded | 1.5 | 0 |
 | `f.HeatInts("step", grid)` (or `HeatBytes`, `HeatFloats`), unguarded | as `FrameBytes` | 0 |
+| `f.HeatInts("step", grid, labels)`, `labels` a `LabelGrid` made once, unguarded | 0.7 | 0 |
+| `f.FrameBytes("step", grid, draw.Label("red", draw.P(y, x), "S"))`, unguarded | 44 | 2 |
 | `c.Point("queue", x, y)`, unguarded | 0.33 | 0 |
 | `f.Frame(fmt.Sprintf("step %d", i), rows)`, rows built from a 10×10 grid | 340 | 13 |
 | `if aoc.Debugging() { dbg.Log.Debug("step", "n", i, "queue", q) }` | 0.25 | 0 |
@@ -422,6 +482,15 @@ small helper from inlining. `aoc.DebugTag` and `aoc.DrawTag` are constants
 and drop the block before both. Their only drawback is that editors flag
 `if aoc.DebugTag` as always true or false.
 
+An unguarded call counts toward that budget too, even one that is free at
+run time. The inlined nil check (or passing check) and the call behind it
+cost 64 for `dbg.Assert(ok, "msg")`, 67 for `f.Frame`, 78 for `c.Point`:
+measured with `go build -gcflags=-m=2`, a helper of cost 26 went to 97, 98
+and 111 with one of them, over the 80, so it was no longer inlined and
+every call of it paid for a function call. With the call behind
+`if aoc.DebugTag` (or `if aoc.DrawTag`) it stayed 26 in a speed build. To
+check a helper of your own: `go build -gcflags=-m=2 ./dNN 2>&1 | grep name`.
+
 The rule:
 
 - **Opening and once-per-run calls need no guard.** `f := draw.Frames("x")`
@@ -437,25 +506,53 @@ The rule:
   when the line is discarded.
 - **Use `aoc.DebugTag` / `aoc.DrawTag` in hot or small functions**, and
   `aoc.Debugging()` / `aoc.Drawing()` where a quiet editor matters more
-  than speed. An `Assert` with only a cheap condition can
-  stand alone; with values it costs like `Log`, so guard it in a hot loop.
+  than speed. An `Assert` with only a cheap condition costs nothing at
+  run time and can stand alone in a loop body, but **not in a small helper
+  you want inlined**: there it, like an unguarded `Frame` or `Point`, takes
+  most of the inline budget, so guard it with the constant. With values an
+  `Assert` costs like `Log`, so guard it in a hot loop.
+
+## Sample params
+
+Some puzzles use other constants in the example than in the real puzzle
+("after 6 steps…", "the example grid is 11×7"). Give the sample's part the
+example's value as a param (`aoc samples params <sample> steps=6`, or the
+sample form in the dashboard) and write the real value as the default:
+
+```go
+steps := aoc.Param("steps", 64)              // 6 on that sample, 64 on your input
+w, h, _ := strings.Cut(aoc.ParamString("size", "101,103"), ",")
+if aoc.Sample() { /* a sample run */ }
+```
+
+- **Params are per part of a sample**; a real input never has any, so the
+  default is always what your input runs with.
+- **The runner passes them as environment**: `AOC_INPUT_KIND=sample|input`,
+  and `AOC_PARAM_STEPS=6` per param. Names are case-insensitive. Without
+  `AOC_INPUT_KIND` (a binary run by hand) it is not a sample and has no params.
+- **`Param` panics when the value is not an int**, naming the param and its
+  value: fix the sample's params, or read it with `ParamString`.
+- **Cheap, not free**: the environment is read once, then a call is a map
+  lookup (about 11 ns, no allocation). Read a param once before a hot loop.
 
 ## Entrypoints per package
 
 Read the full docs with `go doc -all ./lib/aoc` (or `dbg`, `draw`).
 
-**aoc** ([aoc/aoc.go](aoc/aoc.go))
+**aoc** ([aoc/aoc.go](aoc/aoc.go), [aoc/params.go](aoc/params.go))
 
 - [`aoc.Debugging`](aoc/aoc.go): true in debug and draw builds; guard debug code.
 - [`aoc.Drawing`](aoc/aoc.go): true in draw builds; guard drawing code.
 - [`aoc.DebugTag`](aoc/debug_on.go), [`aoc.DrawTag`](aoc/draw_on.go): the same as constants; guard hot or small functions.
 - [`aoc.Mode`](aoc/aoc.go): the run's mode (`Speed`, `Debug`, `Draw`) from `AOC_MODE`, else the tags.
 - [`aoc.OutDir`](aoc/aoc.go): the run's folder (`$AOC_OUT`), or `""`.
+- [`aoc.Param`](aoc/params.go), [`aoc.ParamString`](aoc/params.go): the sample's value for a param, else the default (the real puzzle's).
+- [`aoc.Sample`](aoc/params.go): true on a run on a sample.
 
 **dbg** ([dbg/dbg.go](dbg/dbg.go))
 
 - [`dbg.Log`](dbg/dbg.go): a `*slog.Logger`; JSON lines on stderr in debug and draw, silent in speed.
-- [`dbg.Assert`](dbg/dbg.go): panic with a message and values when a condition is false; nothing in speed.
+- [`dbg.Assert`](dbg/dbg.go): panic with a message and values when a condition is false; nothing in a speed run of a build without `DEBUG`.
 
 **draw** ([draw/draw.go](draw/draw.go), [draw/frames.go](draw/frames.go), [draw/options.go](draw/options.go), [draw/heat.go](draw/heat.go), [draw/paint.go](draw/paint.go))
 
@@ -464,8 +561,9 @@ Read the full docs with `go doc -all ./lib/aoc` (or `dbg`, `draw`).
 - [`FramesFile.Frame`](draw/frames.go): add one frame, with a label.
 - [`FramesFile.FrameBytes`](draw/frames.go), [`FrameRunes`](draw/frames.go), [`FrameCells`](draw/frames.go): the same for a `[][]byte`, `[][]rune` or `[][]string` grid.
 - [`draw.Highlight`](draw/options.go), [`Poly`](draw/options.go), [`Hold`](draw/options.go), [`HoldFor`](draw/options.go), [`Fade`](draw/options.go), [`FadeFor`](draw/options.go): frame options (`FrameOption`): marks over one frame and its timing. Cells are [`draw.P(y, x)`](draw/options.go) or any `YXer`.
+- [`draw.Label`](draw/options.go), [`Labels`](draw/options.go), [`LabelGrid`](draw/options.go): frame options that put text on cells of one frame, text or heat. Cells for `Labels` are [`draw.L(y, x, text)`](draw/options.go) (a `CellLabel`).
 - [`FramesFile.Defaults`](draw/options.go): the hold and fade of the frames after it.
-- [`FramesFile.HeatInts`](draw/heat.go), [`HeatBytes`](draw/heat.go), [`HeatFloats`](draw/heat.go): add a heat-map frame from a `[][]int`, `[][]byte` or `[][]float64`.
+- [`FramesFile.HeatInts`](draw/heat.go), [`HeatBytes`](draw/heat.go), [`HeatFloats`](draw/heat.go): add a heat-map frame from a `[][]int`, `[][]byte` or `[][]float64`, with label options.
 - [`FramesFile.Heat`](draw/heat.go): a heat file's colours: a scale (`draw.GreenYellowRed`, `draw.Gray`) and options (`draw.Range`, `draw.ZeroOpaque`).
 - [`FramesFile.Close`](draw/frames.go): write the held-back last frames and the end line.
 - [`draw.Chart`](draw/draw.go): open a chart file.

@@ -364,6 +364,56 @@ func TestThinningKeepsTheStartAndTheEnd(t *testing.T) {
 	}
 }
 
+// Close counts the palette lines among the held frames against what is
+// left of the budget, not just the frames: a run whose frames fit but whose
+// lines do not would hit the budget part-way and lose the last frames.
+func TestCloseFitsHeldLinesInTheBudget(t *testing.T) {
+	dir := drawRun(t)
+	old := Budget
+	Budget = 64 << 10
+	defer func() { Budget = old }()
+	g := Frames("lines")
+	g.Frame("", []string{"#..."})
+	big := func(c string) map[string]string { // about 4 KiB as a line
+		p := map[string]string{}
+		for r := 'A'; r < 'A'+150; r++ {
+			p[string(r)] = c + "-" + strings.Repeat("x", 20)
+		}
+		return p
+	}
+	palA, palB := big("red"), big("blue")
+	type paletteLine = struct {
+		Palette map[string]string `json:"palette"`
+	}
+	g.f.mu.Lock()
+	g.n = 4
+	g.thinned = true
+	g.held = []pending{
+		{n: 2, rows: []string{".#.."}},
+		{line: paletteLine{palA}},
+		{n: 3, rows: []string{"..#."}},
+		{line: paletteLine{palB}},
+		{n: 4, rows: []string{"...#"}},
+	}
+	// Room for one palette and the frames, not for both palettes: the
+	// frames alone (a few hundred bytes) fit many times over.
+	g.f.written = Budget - 6<<10
+	g.f.mu.Unlock()
+	g.Close()
+
+	got, end := decode(t, filepath.Join(dir, "lines.jsonl"))
+	last := got[len(got)-1]
+	if last.n != 4 || last.rows[0] != "...#" {
+		t.Fatalf("last frame %d %v, want 4 [...#]", last.n, last.rows)
+	}
+	if last.palette["A"] != palB["A"] {
+		t.Fatalf("last frame's palette %v, want %v", last.palette["A"], palB["A"])
+	}
+	if end["written"] != float64(len(got)) {
+		t.Fatalf("end %v, %d frames read", end, len(got))
+	}
+}
+
 // Frames after Close, and a second Close, do nothing; the first frame or
 // point after Close is said once on stderr, per file.
 func TestCloseEnds(t *testing.T) {
@@ -465,6 +515,9 @@ func TestNilHandlesDoNotAllocate(t *testing.T) {
 		f.HeatBytes("x", b)
 		f.HeatInts("x", ints)
 		f.HeatFloats("x", floats)
+		f.HeatInts("x", ints, Hold(2), Fade(1)) // the opts slice stays on the stack
+		f.HeatBytes("x", b, Hold(2))
+		f.HeatFloats("x", floats, Fade(1))
 		c.Point("s", 1, 2)
 	}); n != 0 {
 		t.Fatalf("%v allocations on nil", n)

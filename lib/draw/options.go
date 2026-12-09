@@ -2,12 +2,13 @@ package draw
 
 import (
 	"encoding/json"
+	"strconv"
 	"time"
 )
 
 // YXer is a cell position: row y, column x (code points, as rows are
 // counted everywhere). Pt is one; give your own point type a YX method to
-// pass it to Highlight and Poly as it is.
+// pass it to Highlight, Poly and Label as it is.
 type YXer interface{ YX() (y, x int) }
 
 // Pt is a cell position, row Y and column X: draw.P(3, 5).
@@ -19,14 +20,16 @@ func (p Pt) YX() (int, int) { return p.Y, p.X }
 // P is the cell at row y, column x.
 func P(y, x int) Pt { return Pt{y, x} }
 
-// FrameOption changes one frame: Highlight and Poly mark cells, Hold and
-// HoldFor set how long it is shown, Fade and FadeFor how long its marks
-// stay after it. Pass any number to Frame, FrameBytes, FrameRunes or
-// FrameCells; for timing the last one given wins.
+// FrameOption changes one frame: Highlight and Poly mark cells, Label,
+// Labels and LabelGrid put text on cells, Hold and HoldFor set how long it
+// is shown, Fade and FadeFor how long its marks stay after it. Pass any
+// number to Frame, FrameBytes, FrameRunes or FrameCells; for timing the
+// last one given wins. Heat frames (HeatInts, HeatBytes, HeatFloats) take
+// only the label options.
 type FrameOption struct {
 	kind optKind
 	n    int   // ticks or milliseconds, for timing
-	mark *mark // for a mark (a pointer: options are passed by value, keep them small)
+	mark *mark // for a mark or a label group (a pointer: options are passed by value, keep them small)
 }
 
 type optKind uint8
@@ -37,14 +40,18 @@ const (
 	optHoldMs
 	optFade
 	optFadeMs
+	optLabel
 )
 
 // mark is one entry of a frame's "marks": cells to highlight, or the
-// vertices of a closed outline.
+// vertices of a closed outline. A label option uses it too, for its style
+// and labels, so that FrameOption keeps one pointer; labels never go into
+// "marks".
 type mark struct {
-	Cells [][2]int `json:"cells,omitempty"`
-	Poly  [][2]int `json:"poly,omitempty"`
-	Style string   `json:"style"`
+	Cells  [][2]int    `json:"cells,omitempty"`
+	Poly   [][2]int    `json:"poly,omitempty"`
+	Style  string      `json:"style"`
+	labels []CellLabel // for optLabel: never empty
 }
 
 // Highlight marks cells on this frame: the viewer tints them in style and
@@ -73,6 +80,122 @@ func yxs[T YXer](ps []T) [][2]int {
 		out[i] = [2]int{y, x}
 	}
 	return out
+}
+
+// CellLabel is text for the cell at row Y, column X: draw.L(2, 5, "12").
+type CellLabel struct {
+	Y, X int
+	Text string
+}
+
+// L is the label text for the cell at row y, column x.
+func L(y, x int, text string) CellLabel { return CellLabel{y, x, text} }
+
+// Label puts text on one cell of this frame, drawn over the cell by the
+// viewer: draw.Label("red", draw.P(2, 5), "12"). Text may be longer than a
+// character; it is stored as given and the viewer fits it to the cell
+// (and shows it whole on hover). style is a colour as for Highlight, or ""
+// for automatic: the view's foreground on text frames, black or white
+// against the cell's colour on heat frames. Labels do not fade. Empty text
+// adds nothing. Labels work on text and heat frames alike.
+func Label[T YXer](style string, at T, text string) FrameOption {
+	if text == "" {
+		return FrameOption{}
+	}
+	y, x := at.YX()
+	return FrameOption{kind: optLabel, mark: &mark{Style: style, labels: []CellLabel{{y, x, text}}}}
+}
+
+// Labels puts text on many cells in one style: draw.Labels("red",
+// draw.L(2, 5, "12"), draw.L(3, 1, "B")). Labels with empty text are left
+// out; the rest are copied. As Label otherwise. One Labels option is one
+// group of labels: several are drawn in the order given, later ones on top.
+func Labels(style string, labels ...CellLabel) FrameOption {
+	n := 0
+	for _, l := range labels {
+		if l.Text != "" {
+			n++
+		}
+	}
+	if n == 0 {
+		return FrameOption{}
+	}
+	out := make([]CellLabel, 0, n)
+	for _, l := range labels {
+		if l.Text != "" {
+			out = append(out, l)
+		}
+	}
+	return FrameOption{kind: optLabel, mark: &mark{Style: style, labels: out}}
+}
+
+// LabelGrid labels a whole grid: grid[y][x] on cell (y, x), "" leaves the
+// cell out. The cells it keeps are copied, so the grid may change after
+// the call, and the file lists them one by one as Labels would: this
+// spares the loop, not bytes. As Label otherwise.
+func LabelGrid(style string, grid [][]string) FrameOption {
+	n := 0
+	for _, row := range grid {
+		for _, t := range row {
+			if t != "" {
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		return FrameOption{}
+	}
+	out := make([]CellLabel, 0, n)
+	for y, row := range grid {
+		for x, t := range row {
+			if t != "" {
+				out = append(out, CellLabel{y, x, t})
+			}
+		}
+	}
+	return FrameOption{kind: optLabel, mark: &mark{Style: style, labels: out}}
+}
+
+// labelGroup is one entry of a frame's "labels".
+type labelGroup struct {
+	Cells labelCells `json:"cells"`
+	Style string     `json:"style,omitempty"`
+}
+
+// labelCells encodes as [[y, x, "text"], ...].
+type labelCells []CellLabel
+
+// MarshalJSON writes the cells by hand: a grid of labels is many of them.
+func (c labelCells) MarshalJSON() ([]byte, error) {
+	b := make([]byte, 0, 16*len(c)+2)
+	b = append(b, '[')
+	for i, l := range c {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(b, '[')
+		b = strconv.AppendInt(b, int64(l.Y), 10)
+		b = append(b, ',')
+		b = strconv.AppendInt(b, int64(l.X), 10)
+		b = append(b, ',')
+		b = appendString(b, l.Text)
+		b = append(b, ']')
+	}
+	return append(b, ']'), nil
+}
+
+// appendString appends s as a JSON string, as encoding/json writes it:
+// plain ASCII as is, anything else through json.Marshal.
+func appendString(b []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			q, _ := json.Marshal(s)
+			return append(b, q...)
+		}
+	}
+	b = append(b, '"')
+	b = append(b, s...)
+	return append(b, '"')
 }
 
 // Hold shows this frame for n ticks of the player instead of 1 (a tick is
@@ -106,16 +229,18 @@ type timing struct {
 
 // frameOpts is what a frame's options add to its line.
 type frameOpts struct {
-	Marks []mark `json:"marks,omitempty"`
+	Marks  []mark       `json:"marks,omitempty"`
+	Labels []labelGroup `json:"labels,omitempty"`
 	timing
 }
 
 func (o *frameOpts) empty() bool {
-	return o.Marks == nil && o.Hold == nil && o.HoldMs == nil && o.Fade == nil && o.FadeMs == nil
+	return o.Marks == nil && o.Labels == nil && o.Hold == nil && o.HoldMs == nil && o.Fade == nil && o.FadeMs == nil
 }
 
 // collect gathers opts; a later hold or fade replaces an earlier one. Marks
-// without cells draw nothing and are left out.
+// without cells draw nothing and are left out, and so are label options
+// without labels (they are FrameOption{}).
 func collect(opts []FrameOption) frameOpts {
 	var o frameOpts
 	for _, op := range opts {
@@ -125,6 +250,8 @@ func collect(opts []FrameOption) frameOpts {
 			if op.mark != nil && (op.mark.Cells != nil || op.mark.Poly != nil) {
 				o.Marks = append(o.Marks, *op.mark)
 			}
+		case optLabel:
+			o.Labels = append(o.Labels, labelGroup{op.mark.labels, op.mark.Style})
 		case optHold:
 			o.Hold, o.HoldMs = &n, nil
 		case optHoldMs:
@@ -138,8 +265,26 @@ func collect(opts []FrameOption) frameOpts {
 	return o
 }
 
+// collectLabels gathers the label options of a heat frame, and reports
+// whether it was given others: heat frames take labels only, the rest is
+// dropped.
+func collectLabels(opts []FrameOption) (o frameOpts, dropped bool) {
+	for _, op := range opts {
+		switch op.kind {
+		case optLabel:
+			o.Labels = append(o.Labels, labelGroup{op.mark.labels, op.mark.Style})
+		case 0:
+			// a label option with nothing left: nothing to drop
+		default:
+			dropped = true
+		}
+	}
+	return o, dropped
+}
+
 // withOpts adds o's fields to an encoded line (a JSON object and a
-// newline): the frame's own fields first, then marks, hold and fade.
+// newline): the frame's own fields first, then marks, labels, hold and
+// fade.
 func withOpts(line []byte, o *frameOpts) []byte {
 	if o.empty() {
 		return line
@@ -157,8 +302,8 @@ func withOpts(line []byte, o *frameOpts) []byte {
 
 // Defaults sets the hold and fade of the frames after it, for those that
 // do not set their own: f.Defaults(draw.Hold(2), draw.FadeFor(time.Second)).
-// Only Hold, HoldFor, Fade and FadeFor count; marks given here are
-// ignored. A later call replaces it entirely, and Defaults() with nothing
+// Only Hold, HoldFor, Fade and FadeFor count; marks and labels given here
+// are ignored. A later call replaces it entirely, and Defaults() with nothing
 // goes back to 1 tick and no fade. On nil it returns at once.
 //
 // Defaults are for text frames: on a heat file (see Heat) it is dropped.

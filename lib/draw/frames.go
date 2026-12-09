@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -24,17 +26,28 @@ import (
 // it is the whole row. Rows with escape codes (Paint) are only ever sent in
 // whole frames.
 
-// Frame options (text frames): a frame or delta line may also have, after
-// its other fields,
+// Frame options: a frame or delta line may also have, after its other
+// fields, in this order,
 //
 //	"marks": [{"cells": [[y, x], ...], "style": "red"}, {"poly": [[y, x], ...], "style": "cyan"}]
+//	"labels": [{"cells": [[y, x, "text"], ...], "style": "red"}, {"cells": [[y, x, "B2"]]}]
 //	"hold": 3   or  "hold_ms": 300
 //	"fade": 5   or  "fade_ms": 500
 //
 // and they belong to that frame alone: they are not inherited by the next
 // delta and are not part of the row diff. A frame whose rows did not change
 // is still its own line, a delta with an empty list ("delta": []), so its
-// marks have a frame to sit on.
+// marks and labels have a frame to sit on. Text frames may have all four;
+// heat lines (below) only "labels".
+//
+// "labels" puts text on cells, drawn over the cell (on a heat frame, in
+// place of the cell's value). Each group is one style and its cells, a
+// [y, x, "text"] each; style is a colour as for marks, and is left out for
+// automatic (the view's foreground on text frames, black or white against
+// the cell on heat frames). Groups are drawn in the order listed, later
+// ones on top. Text is never empty and is stored as given, however long:
+// the viewer fits it to the cell. Cells outside the frame stay in the file
+// and are clipped by the viewer. Labels do not fade: fade is for marks.
 //
 // A mark is drawn over the rows, which stay as they are: "cells" are cells
 // to highlight (tinted, with an outline), "poly" is a closed outline
@@ -69,8 +82,9 @@ import (
 // is not drawn) or "scale" (0 gets its colour on the scale). Palette lines
 // in a heat file are ignored.
 //
-// The frame, delta and end lines are the ones above; what changes is what a
-// row string means. Each cell is k characters, big-endian digits in base 64
+// The frame, delta and end lines are the ones above, with "labels" as the
+// only frame option (no marks, hold or fade, and no defaults lines); what
+// changes is what a row string means. Each cell is k characters, big-endian digits in base 64
 // over heatDigits (A = 0, _ = 63), so a row of c cells is c·k characters
 // (ASCII: characters, code points and bytes are the same). Rows may differ
 // in length, and an empty row is "". Every whole frame says how its cells
@@ -122,10 +136,11 @@ type FramesFile struct {
 	stride, inStride, doublings int  // thinning past 2/3 (keep)
 	thinned                     bool // said on stderr that frames are being dropped
 
-	holds  int     // textFrames or heatFrames, once the first call said which
-	mixed  bool    // said on stderr that the other kind is dropped
-	headed bool    // a heat line went out (or waits in held)
-	run    heatEnc // the heat encoding so far: it only ever widens
+	holds    int     // textFrames or heatFrames, once the first call said which
+	mixed    bool    // said on stderr that the other kind is dropped
+	heatOpts bool    // said on stderr that options other than labels on heat frames are dropped
+	headed   bool    // a heat line went out (or waits in held)
+	run      heatEnc // the heat encoding so far: it only ever widens
 }
 
 // What a frames file holds, set by its first frame, palette or heat call.
@@ -141,7 +156,7 @@ type pending struct {
 	label string
 	rows  []string
 	enc   string
-	opts  frameOpts // marks, hold and fade: this frame's only
+	opts  frameOpts // marks, labels, hold and fade: this frame's only
 	line  any       // a palette, defaults or heat line instead of a frame
 }
 
@@ -234,12 +249,18 @@ func (fr *FramesFile) is(kind int) bool {
 // every step is cheap.
 //
 // Options mark up this frame alone: f.Frame("step 3", rows,
-// draw.Highlight("red", draw.P(2, 5)), draw.Hold(4)). See FrameOption.
+// draw.Highlight("red", draw.P(2, 5)), draw.Label("", draw.P(0, 0), "12"),
+// draw.Hold(4)). See FrameOption.
 //
 // On nil it returns at once, and that check is inlined into the caller:
-// an unguarded call outside a draw run costs about as much as an if. Its
-// arguments are still computed, though; see the package doc. Hold and
-// Fade options cost next to nothing; Highlight and Poly copy their cells.
+// an unguarded call outside a draw run takes about as long as an if. It is
+// not free for the inliner, though: the inlined call costs about 67 of the
+// caller's inline budget of 80, enough to stop a small helper from being
+// inlined (lib/README.md, When to guard), so in a small hot helper guard it
+// with `if aoc.DrawTag`. Its arguments are still computed, too; see the
+// package doc. Hold and
+// Fade options cost next to nothing; Highlight, Poly and the label options
+// copy their cells.
 func (fr *FramesFile) Frame(label string, rows []string, opts ...FrameOption) {
 	if fr == nil {
 		return
@@ -347,17 +368,16 @@ func (fr *FramesFile) Close() {
 	}
 	fr.writeHeld()
 	fr.f.emit(struct {
-		End struct {
-			Frames  int `json:"frames"`
-			Written int `json:"written"`
-			Dropped int `json:"dropped"`
-		} `json:"end"`
-	}{End: struct {
-		Frames  int `json:"frames"`
-		Written int `json:"written"`
-		Dropped int `json:"dropped"`
-	}{fr.n, fr.written, fr.n - fr.written}}, true)
+		End endTally `json:"end"`
+	}{endTally{fr.n, fr.written, fr.n - fr.written}}, true)
 	fr.f.close()
+}
+
+// endTally is the end line's count of the run's frames.
+type endTally struct {
+	Frames  int `json:"frames"`
+	Written int `json:"written"`
+	Dropped int `json:"dropped"`
 }
 
 // keep decides whether frame n is written (see Thinning).
@@ -435,30 +455,43 @@ func (fr *FramesFile) hold(p pending) {
 }
 
 // writeHeld writes the held-back frames: the longest run of the last ones
-// that fits what is left of the budget (palette and heat lines always go).
+// that fits what is left of the budget, and the palette, defaults and heat
+// lines in force for it. The lines count against the budget like the
+// frames: those among the run's frames as they are, and of those before it
+// only the last of each kind, as a later one replaces an earlier one (the
+// frames they coloured are not written). The last frame is tried even when
+// it does not fit; the budget then drops it.
 func (fr *FramesFile) writeHeld() {
 	held := fr.held
 	fr.held = nil
-	if len(held) == 0 {
+	lastFrame := -1
+	for i, h := range held {
+		if h.line == nil {
+			lastFrame = i
+		}
+	}
+	if lastFrame < 0 { // only lines (hold always keeps a frame): send them on
+		for _, h := range lastLines(held) {
+			fr.f.emit(h.line, false)
+		}
 		return
 	}
 	left := Budget - fr.f.written
-	for s := range held {
-		lines, size := fr.encodeRun(held[s:])
-		if size > left && s < len(held)-1 {
+	for s, h := range held {
+		if h.line != nil {
+			continue // a run starts at a frame; the lines before it are in lastLines
+		}
+		run := append(lastLines(held[:s]), held[s:]...)
+		lines, ok := fr.encodeRun(run, left)
+		if !ok && s < lastFrame {
 			continue
 		}
-		for _, h := range held[:s] {
-			if h.line != nil {
-				fr.f.emit(h.line, false)
-			}
-		}
 		for _, l := range lines {
-			if l.line != nil {
-				fr.f.emit(l.line, false)
+			if l.b == nil {
+				fr.f.emit(l.line, false) // did not marshal: emit says so and stops
 				continue
 			}
-			if fr.f.write(l.b, false) {
+			if fr.f.write(l.b, false) && l.line == nil {
 				fr.written++
 			}
 		}
@@ -466,32 +499,55 @@ func (fr *FramesFile) writeHeld() {
 	}
 }
 
-// encoded is one line ready to write: a frame (b) or a palette or heat line.
+// lastLines is the palette, defaults and heat lines among held that are
+// still in force after it: the last of each kind, in order.
+func lastLines(held []pending) []pending {
+	seen := map[reflect.Type]bool{}
+	var out []pending
+	for i := len(held) - 1; i >= 0; i-- {
+		if l := held[i].line; l != nil && !seen[reflect.TypeOf(l)] {
+			seen[reflect.TypeOf(l)] = true
+			out = append(out, held[i])
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// encoded is one line ready to write: a frame, or a palette, defaults or
+// heat line (line set; b is nil only when it did not marshal).
 type encoded struct {
 	b    []byte
 	line any
 }
 
-// encodeRun encodes held frames in order, starting from the current frame
-// state, and returns the lines and their size; the state ends after the
-// last frame (the caller writes them all, or a later run instead).
-func (fr *FramesFile) encodeRun(run []pending) ([]encoded, int64) {
+// encodeRun encodes held frames and lines in order, starting from the
+// current frame state, and reports whether all of them fit in left bytes.
+// When they do, the state ends after the last frame (the caller writes
+// them all); when not, it is as before (the caller tries a shorter run, or
+// writes these anyway).
+func (fr *FramesFile) encodeRun(run []pending, left int64) ([]encoded, bool) {
 	save := *fr
 	var out []encoded
 	var size int64
 	for _, h := range run {
+		var b []byte
 		if h.line != nil {
-			out = append(out, encoded{line: h.line})
-			continue
+			var err error
+			if b, err = marshalLine(h.line); err != nil {
+				b = nil
+			}
+		} else {
+			b = fr.encode(h)
 		}
-		b := fr.encode(h)
-		out = append(out, encoded{b: b})
+		out = append(out, encoded{b: b, line: h.line})
 		size += int64(len(b))
 	}
-	if size > Budget-fr.f.written {
-		*fr = save // not written: the caller tries a shorter run
+	if size > left {
+		*fr = save
+		return out, false
 	}
-	return out, size
+	return out, true
 }
 
 // put encodes and writes one frame now.

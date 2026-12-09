@@ -2,10 +2,12 @@
 // and drawing work when it is not wanted. Guard such code with
 // `if aoc.Debugging() { ... }` or `if aoc.Drawing() { ... }`; use Mode for
 // the mode at run time and OutDir for the folder a run may write files to.
+// Sample and Param tell a run on a sample from one on the real input, and
+// give it the sample's constants (`steps := aoc.Param("steps", 64)`).
 // lib/README.md shows how aoc, dbg and draw fit together in a day.
 //
-// It is the only package that knows about the aoc runner: the run
-// mode and where a run may write files. Everything else asks here, so a
+// It is the only package that knows about the aoc runner: the run mode,
+// where a run may write files and the sample's params. Everything else asks here, so a
 // change on the runner's side touches this package alone.
 //
 // The mode arrives twice. At build time as tags ({tags} in aoc.toml: none
@@ -33,6 +35,8 @@ const (
 	Draw
 )
 
+// String is the mode's name as AOC_MODE spells it, or RunMode(n) for a
+// value that is not a mode.
 func (m RunMode) String() string {
 	switch m {
 	case Speed:
@@ -42,7 +46,7 @@ func (m RunMode) String() string {
 	case Draw:
 		return "draw"
 	default:
-		panic(fmt.Errorf("invalid run mode: %d", m))
+		return fmt.Sprintf("RunMode(%d)", int(m))
 	}
 }
 

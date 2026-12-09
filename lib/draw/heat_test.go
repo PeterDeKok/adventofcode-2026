@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sameInts reports whether a decoded heat frame holds exactly grid.
@@ -306,6 +307,70 @@ func TestHeatAndTextDoNotMix(t *testing.T) {
 	}
 }
 
+// Heat frames take labels, on keyframes and deltas alike (an empty delta
+// when only the labels changed), from all three calls. Every other frame
+// option is dropped, said once per file on stderr; the frame itself and
+// its labels still go out.
+func TestHeatLabels(t *testing.T) {
+	dir := drawRun(t)
+	var f *FramesFile
+	said := stderrOf(t, func() {
+		f = Frames("hl")
+		g := [][]int{make([]int, 30), make([]int, 30)}
+		f.HeatInts("one", g, Labels("", L(0, 1, "17"), L(1, 2, "")), LabelGrid("red", [][]string{{"a"}, {"", "b"}}))
+		f.HeatInts("", g, Label("white", P(1, 1), "x"), Highlight("red", P(0, 0)), Hold(3), FadeFor(time.Second))
+		g[0][3] = 5
+		f.HeatInts("", g, Poly("cyan", P(0, 0), P(1, 1)), Label("", P(0, 3), "five"))
+		f.HeatInts("", g, Label("", P(0, 0), "")) // nothing left: nothing added, nothing dropped
+		f.Close()
+
+		b := Frames("hb")
+		b.HeatBytes("", [][]byte{{1, 2}}, Hold(2), Label("", P(0, 1), "2"))
+		b.Close()
+		fl := Frames("hf")
+		fl.HeatFloats("", [][]float64{{0.5}}, Label("", P(0, 0), "½"))
+		fl.Close()
+	})
+	want := "draw: hl.jsonl holds heat frames; frame options other than labels sent with them are dropped\n" +
+		"draw: hb.jsonl holds heat frames; frame options other than labels sent with them are dropped\n"
+	if said != want {
+		t.Fatalf("stderr %q, want %q", said, want)
+	}
+	read := func(name string) []string {
+		b, _ := os.ReadFile(filepath.Join(dir, name+".jsonl"))
+		return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	}
+	zeros := strings.Repeat("A", 30)
+	for name, want := range map[string][]string{
+		"hl": {
+			`{"heat":{"scale":"gyr","zero":"clear"}}`,
+			`{"frame":["` + zeros + `","` + zeros + `"],"n":1,"enc":"u1","label":"one","labels":[{"cells":[[0,1,"17"]]},{"cells":[[0,0,"a"],[1,1,"b"]],"style":"red"}]}`,
+			`{"delta":[],"h":2,"n":2,"labels":[{"cells":[[1,1,"x"]],"style":"white"}]}`,
+			`{"delta":[[0,3,"F"]],"h":2,"n":3,"labels":[{"cells":[[0,3,"five"]]}]}`,
+			`{"delta":[],"h":2,"n":4}`,
+			`{"end":{"frames":4,"written":4,"dropped":0}}`,
+		},
+		"hb": {
+			`{"heat":{"scale":"gyr","zero":"clear"}}`,
+			`{"frame":["BC"],"n":1,"enc":"u1","labels":[{"cells":[[0,1,"2"]]}]}`,
+			`{"end":{"frames":1,"written":1,"dropped":0}}`,
+		},
+		"hf": {
+			`{"heat":{"scale":"gyr","zero":"clear"}}`,
+			`{"frame":["A_AAAA"],"n":1,"enc":"f6","labels":[{"cells":[[0,0,"½"]]}]}`,
+			`{"end":{"frames":1,"written":1,"dropped":0}}`,
+		},
+	} {
+		if got := read(name); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s:\n%s\nwant\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+	frames, _ := decode(t, filepath.Join(dir, "hl.jsonl"))
+	if len(frames) != 4 || frames[3].ints[0][3] != 5 {
+		t.Fatalf("%v", frames)
+	}
+}
+
 // Heat frames are thinned like text frames: the heat line first, the first
 // frames and the last keepLast always, and an enc change among the frames
 // Close writes still starts with a whole frame.
@@ -331,7 +396,7 @@ func TestHeatThinningKeepsTheStartAndTheEnd(t *testing.T) {
 			g[0][0] = -3
 		}
 		want[n] = copyGrid(g)
-		f.HeatInts("", g)
+		f.HeatInts("", g, Label("", P(n%40, n%80), fmt.Sprint(n))) // labels go with their frame
 	}
 	f.Close()
 	p := filepath.Join(dir, "big.jsonl")
@@ -346,6 +411,9 @@ func TestHeatThinningKeepsTheStartAndTheEnd(t *testing.T) {
 	for i, fr := range got {
 		if !sameInts(fr.ints, want[fr.n]) {
 			t.Fatalf("frame %d differs", fr.n)
+		}
+		if l, want := fmt.Sprint(fr.line["labels"]), fmt.Sprintf("[map[cells:[[%d %d %d]]]]", fr.n%40, fr.n%80, fr.n); l != want {
+			t.Fatalf("frame %d: labels %s, want %s", fr.n, l, want)
 		}
 		if i > 0 && fr.n <= got[i-1].n {
 			t.Fatalf("frames out of order: %d after %d", fr.n, got[i-1].n)
