@@ -74,3 +74,34 @@ func TestMoves(t *testing.T) {
 		t.Errorf("TurnLeft(up) = %v", got)
 	}
 }
+
+func TestDirectionStringValues(t *testing.T) {
+	var zero Direction
+	if got := zero.StringValues(); got != "(0,0)" {
+		t.Errorf("zero Direction StringValues = %q", got)
+	}
+	// No named directions in the package: the eight units String() draws.
+	units := map[Direction]string{
+		D(-1, -1): "(-1,-1)", D(-1, 0): "(-1,0)", D(-1, 1): "(-1,1)",
+		D(0, -1): "(0,-1)", D(0, 1): "(0,1)",
+		D(1, -1): "(1,-1)", D(1, 0): "(1,0)", D(1, 1): "(1,1)",
+	}
+	for d, want := range units {
+		if got := d.StringValues(); got != want {
+			t.Errorf("%v StringValues = %q, want %q", d, got, want)
+		}
+	}
+	if got := D(-6, 4).StringValues(); got != "(-6,4)" {
+		t.Errorf("non-unit StringValues = %q", got)
+	}
+	if got := D(-12, -305).StringValues(); got != "(-12,-305)" {
+		t.Errorf("negative StringValues = %q", got)
+	}
+	// Y comes first, like Point.String; Y≠X so a swap shows.
+	if got := D(2, 7).StringValues(); got != "(2,7)" {
+		t.Errorf("D(2,7) StringValues = %q, want Y then X", got)
+	}
+	if got, p := D(3, -8).StringValues(), P(3, -8).String(); got != p {
+		t.Errorf("StringValues %q differs from Point.String %q", got, p)
+	}
+}
