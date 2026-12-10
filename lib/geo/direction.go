@@ -1,6 +1,7 @@
 package geo
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/PeterDeKok/adventofcode-2026/lib/calc"
@@ -59,6 +60,10 @@ func (d Direction) String() string {
 	}
 
 	return "•"
+}
+
+func (d Direction) StringValues() string {
+	return fmt.Sprintf("(%d,%d)", d.Y, d.X)
 }
 
 func (d Direction) Norm() Direction {
