@@ -37,14 +37,14 @@ aoc submit 1     # submit the latest answer (asks first)
 <!-- aoc:stats: written by aoc (aoc readme); edits between these markers are replaced -->
 | Day | Stars | Part 1 | Part 2 |
 |----:|:-----:|-------:|-------:|
-| [1](https://adventofcode.com/2026/day/1) | ★★ | – | – |
-| [2](https://adventofcode.com/2026/day/2) | ★★ | – | – |
-| [3](https://adventofcode.com/2026/day/3) | ★★ | – | – |
-| [4](https://adventofcode.com/2026/day/4) | ★★ | – | – |
-| [5](https://adventofcode.com/2026/day/5) | ★★ | – | – |
-| [6](https://adventofcode.com/2026/day/6) | ★★ | – | – |
-| [7](https://adventofcode.com/2026/day/7) | ★★ | 255 µs | – |
-| **Total** | **14**/24 | **255 µs** | – |
+| [1](https://adventofcode.com/2026/day/1) | ★★ | 94 µs | 97 µs |
+| [2](https://adventofcode.com/2026/day/2) | ★★ | 23 µs | 8.3 µs |
+| [3](https://adventofcode.com/2026/day/3) | ★★ | 384 µs | 7.4 ms |
+| [4](https://adventofcode.com/2026/day/4) | ★★ | 544 µs | 6.4 ms |
+| [5](https://adventofcode.com/2026/day/5) | ★★ | 48 µs | 4.4 ms |
+| [6](https://adventofcode.com/2026/day/6) | ★★ | 1.9 ms | 1.9 ms |
+| [7](https://adventofcode.com/2026/day/7) | ★★ | – | – |
+| **Total** | **14**/24 | **3.0 ms** | **20 ms** |
 
 Times: the solve call alone, timed inside the process by aoc's timing harness (no process start-up); median of 10 measured runs of the main solution on my input (`aoc bench`), each in its own fresh VM after 2 warmup calls there.
 <!-- /aoc:stats -->

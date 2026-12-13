@@ -84,5 +84,12 @@ func assertion(msg string, args []any) string {
 			_, _ = fmt.Fprintf(&b, " %v", args[i])
 		}
 	}
+
+	logArgs := make([]any, 2+len(args))
+	logArgs[0] = "asert-msg"
+	logArgs[1] = msg
+	copy(logArgs[2:], args)
+	Log.Error("assertion failed", logArgs...)
+
 	return b.String()
 }
