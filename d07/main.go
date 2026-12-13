@@ -8,21 +8,30 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/PeterDeKok/adventofcode-2026/lib/aoc"
+	"github.com/PeterDeKok/adventofcode-2026/lib/calc"
 	"github.com/PeterDeKok/adventofcode-2026/lib/dbg"
 	"github.com/PeterDeKok/adventofcode-2026/lib/geo"
 )
 
-var zeroKey = [6]byte{}
-var shovelKey = [6]byte([]byte("SHOVEL"))
-
+// part1 is highly optimised for the sample and real input.
+// It aims to minimise allocations, heap escapes, and conversions.
 func part1(lines []string) (string, error) {
+	// Constants
+	var (
+		zeroKey   = [6]byte{}
+		shovelKey = [6]byte([]byte("SHOVEL"))
+	)
+
 	var (
 		// Shared and short-lived
 		ok bool
@@ -66,10 +75,6 @@ func part1(lines []string) (string, error) {
 		}
 
 		if _, ok = answers[key]; ok {
-			if aoc.DebugTag {
-				// Yes it can, if 2 keys depend on a single key, it might be queued twice! (which is fine)
-				dbg.Assert(!ok, "testing that this never happens! If it does my thinking was wrong and this block should stay!", "key", string(key[:]))
-			}
 			continue
 		}
 
@@ -113,7 +118,7 @@ func part1(lines []string) (string, error) {
 				rest[lineRestI] = string(lineTmp)
 
 				if aoc.DebugTag {
-					dbg.Log.Debug("parsed line", "line", line, "linekey", string(lineKey[:]), "rest", fmt.Sprintf("%v", rest))
+					dbg.Log.Debug("parsed line", "line", line, "line-key", string(lineKey[:]), "rest", fmt.Sprintf("%v", rest))
 				}
 
 				pending[lineKey] = rest
@@ -252,10 +257,6 @@ func part1(lines []string) (string, error) {
 				break
 			}
 
-			if aoc.DebugTag {
-				dbg.Assert(ok, "dependency answer found", "key", rest[1], "for", key, "answer", answer1)
-			}
-
 			if answer2, ok = answers[answerKey2]; !ok {
 				queue = append(queue, key, answerKey2)
 
@@ -264,10 +265,6 @@ func part1(lines []string) (string, error) {
 				}
 
 				break
-			}
-
-			if aoc.DebugTag {
-				dbg.Assert(ok, "dependency answer found", "key", rest[3], "for", key, "answer", answer2)
 			}
 
 			diff = answer1.Diff(answer2)
@@ -289,6 +286,370 @@ func part1(lines []string) (string, error) {
 	return answer1.String()[1 : len(answer1.String())-1], nil
 }
 
+func splitNumbers(val string) (int, int, error) {
+	y, x, ok := strings.Cut(val, ",")
+	if !ok || len(y) == 0 || len(x) == 0 {
+		return 0, 0, fmt.Errorf("invalid input part val=%s", val)
+	}
+
+	yNeg, xNeg := false, false
+
+	if y[0] == '-' {
+		yNeg = true
+		y = y[1:]
+	} else if y[0] == '+' {
+		y = y[1:]
+	}
+	if x[0] == '-' {
+		xNeg = true
+		x = x[1:]
+	} else if x[0] == '+' {
+		x = x[1:]
+	}
+
+	if len(y) == 0 || len(x) == 0 {
+		return 0, 0, fmt.Errorf("invalid input part val=%s", val)
+	}
+
+	yi, err := strconv.Atoi(y)
+	if err != nil {
+		return 0, 0, fmt.Errorf("invalid input part val[0]=%s", y)
+	}
+	xi, err := strconv.Atoi(x)
+	if err != nil {
+		return 0, 0, fmt.Errorf("invalid input part val[1]=%s", x)
+	}
+
+	if yNeg {
+		yi = -yi
+	}
+	if xNeg {
+		xi = -xi
+	}
+
+	return yi, xi, nil
+}
+
+func parsePoint(val string) (geo.Point, error) {
+	y, x, err := splitNumbers(val)
+	if err != nil {
+		return geo.P(0, 0), err
+	}
+
+	return geo.P(y, x), nil
+}
+
+func mustParsePoint(val string) geo.Point {
+	p, err := parsePoint(val)
+	if err != nil {
+		panic(err)
+	}
+
+	return p
+}
+
+type Equation struct {
+	Coef  map[string]int
+	Value geo.Point
+	Pivot int
+}
+
+var _ slog.LogValuer = (*Equation)(nil)
+
+func (e *Equation) String() string {
+	if e == nil {
+		return "<nil>"
+	}
+
+	cs := make([]string, 0, len(e.Coef))
+
+	for key, val := range e.Coef {
+		cs = append(cs, fmt.Sprintf("%d*%6s", val, key))
+	}
+
+	return fmt.Sprintf("[ %s | %s ]", strings.Join(cs, " | "), e.Value)
+}
+
+func (e *Equation) LogValue() slog.Value {
+	return slog.StringValue(e.String())
+}
+
+func (e *Equation) Normalize() {
+	g := 0
+	for _, v := range e.Coef {
+		g = calc.Gcd(g, calc.AbsInt(v))
+	}
+	g = calc.Gcd(g, calc.AbsInt(e.Value.Y))
+	g = calc.Gcd(g, calc.AbsInt(e.Value.X))
+	if g <= 1 {
+		return
+	}
+	for k := range e.Coef {
+		e.Coef[k] /= g
+	}
+	e.Value.Y /= g
+	e.Value.X /= g
+}
+
+type CoefMap map[string][]*Equation
+
+func (cm *CoefMap) Get(key string) []*Equation {
+	if cm == nil {
+		panic("nil coef map")
+	}
+
+	return (*cm)[key]
+}
+
+func (cm *CoefMap) GetWithoutHigherPivot(key string, i int) []*Equation {
+	if cm == nil {
+		panic("nil coef map")
+	}
+
+	c := cm.Get(key)
+
+	filtered := make([]*Equation, 0, len(c))
+
+	for _, eq := range c {
+		if eq.Pivot > i {
+			continue
+		}
+
+		filtered = append(filtered, eq)
+	}
+
+	return filtered
+}
+
+func (cm *CoefMap) Add(eq *Equation) {
+	if cm == nil {
+		panic("nil coef map")
+	}
+
+	for key := range eq.Coef {
+		if _, ok := (*cm)[key]; !ok {
+			(*cm)[key] = make([]*Equation, 0, 2)
+		}
+
+		(*cm)[key] = append((*cm)[key], eq)
+	}
+}
+
+func (cm *CoefMap) AddEquationTo(key string, eq *Equation) {
+	if cm == nil {
+		panic("nil coef map")
+	}
+
+	if _, ok := (*cm)[key]; !ok {
+		(*cm)[key] = make([]*Equation, 0, 2)
+	}
+
+	(*cm)[key] = append((*cm)[key], eq)
+}
+
+func (cm *CoefMap) RemoveEquationFrom(key string, eq *Equation) {
+	if cm == nil {
+		panic("nil coef map")
+	}
+
+	c := (*cm)[key]
+	for j, eq2 := range slices.Backward(c) {
+		if eq == eq2 {
+			(*cm)[key] = slices.Delete(c, j, j+1)
+			return
+		}
+	}
+}
+
+func (cm *CoefMap) Keys() []string {
+	keys := make([]string, 0, len(*cm)+1) // +1 for X
+	for key := range *cm {
+		keys = append(keys, key)
+	}
+
+	return keys
+}
+
+func (cm *CoefMap) KeysSorted() []string {
+	keys := cm.Keys()
+	sort.Strings(keys)
+
+	return keys
+}
+
+func part2Gaussian(lines []string) (string, error) {
+	coefMap := make(CoefMap, 1000)
+
+	var i int
+	var eq *Equation
+
+	for _, line := range lines {
+		parts := strings.Fields(line)
+		key := parts[0]
+		if aoc.DebugTag {
+			dbg.Assert(len(parts) >= 4, "line should have at least 4 fields", "line", line, "key", key)
+			dbg.Assert(parts[1] == "is", "line field 2 should be 'is'", "line", line, "key", key)
+		}
+		parts = parts[2:]
+
+		// A is at 10606,13707
+		// B is +17,-161 from A
+		// D is between E and B
+		switch {
+		case parts[0] == "at":
+			// A is at 10606,13707
+			// A = {10606, 13707}
+
+			if aoc.DebugTag {
+				dbg.Assert(len(parts) == 2, "[at] line should have 4 fields", "line", line, "key", key)
+				dbg.Assert(regexp.MustCompile("^\\d+,\\d+$").MatchString(parts[1]), "[at] line field 4 should be \\d,\\d", "line", line, "key", key)
+			}
+
+			eq = new(Equation{Coef: map[string]int{
+				key: 1, // e.g.: A
+			}, Value: mustParsePoint(parts[1])})
+		case parts[0] == "between":
+			// D is between E and B
+			// D = E + (B-E)/2 = E + B/2 - E/2 = E/2 + B/2
+			// D - E/2 - B/2 = {0, 0}
+			// 2D - E - B = {0, 0}
+
+			if aoc.DebugTag {
+				dbg.Assert(len(parts) == 4, "[between] line should have 6 fields", "line", line, "key", key)
+				dbg.Assert(len(parts[1]) > 0, "[between] line field 4 should be present", "line", line, "key", key)
+				dbg.Assert(parts[2] == "and", "[between] line field 5 should be 'and'", "line", line, "key", key)
+				dbg.Assert(len(parts[3]) > 0, "[between] line field 6 should be present", "line", line, "key", key)
+			}
+
+			eq = new(Equation{Coef: map[string]int{
+				key:      2,  // e.g.: D
+				parts[1]: -1, // e.g.: E
+				parts[3]: -1, // e.g.: B
+			}, Value: geo.P(0, 0)})
+		case parts[1] == "from":
+			// B is +17,-161 from A
+			// B = A + {+17,-161}
+			// B - A = {+17,-161}
+
+			if aoc.DebugTag {
+				dbg.Assert(len(parts) == 3, "[from] line should have 5 fields", "line", line, "key", key)
+				dbg.Assert(regexp.MustCompile("^[+-]\\d+,[+-]\\d+$").MatchString(parts[0]), "[from] line field 4 should be [+-]\\d+,[+-]\\d+", "line", line, "key", key)
+				dbg.Assert(len(parts[2]) > 0, "[from] line field 5 should be present", "line", line, "key", key)
+			}
+
+			eq = new(Equation{Coef: map[string]int{
+				key:      1,  // B
+				parts[2]: -1, // A
+			}, Value: mustParsePoint(parts[0])})
+		default:
+			if aoc.DebugTag {
+				dbg.Log.Error("[unknown] unknown line type", "line", line, "key", key)
+			}
+			return "", fmt.Errorf("unknown line type line=%s key=%s", line, key)
+		}
+
+		coefMap.Add(eq)
+
+		if aoc.DebugTag {
+			dbg.Log.Debug("equation added to linear system", "key", key, "eq", eq)
+		}
+	}
+
+	keys := coefMap.KeysSorted()
+	for i, key := range keys {
+		if key == "X" {
+			keys = slices.Delete(keys, i, i+1)
+			break
+		}
+	}
+	keys = append(keys, "X")
+
+	for i := 0; i < len(keys); {
+		key := keys[i]
+		i++
+		pivot := len(keys) - i + 1
+
+		c := coefMap.GetWithoutHigherPivot(key, pivot)
+		if aoc.DebugTag {
+			dbg.Log.Debug("coef map", "key", key, "i", i, "len(c)", len(c))
+		}
+
+		if len(c) <= 0 {
+			continue
+		}
+
+		c0 := c[0]
+		c0.Pivot = pivot
+		b := c0.Coef[key]
+
+		if aoc.DebugTag {
+			dbg.Log.Debug("coef eliminate base", "key", key, "j", 0, "c0", c0)
+		}
+
+		for j, cn := range c[1:] {
+			t := cn.Coef[key]
+
+			if aoc.DebugTag {
+				dbg.Log.Debug("coef eliminate target start", "key", key, "j", j, "cn", cn, "t", t, "b", b)
+			}
+			// a					b
+			// ---					---
+			// 2					1
+			// 6					9
+			// 6  - (6/2) * 2		9 - (6/2)*1
+			// ---					---
+			// vn - (b/a) * v0
+
+			// cn = b*cn - t*c0
+			for ck, cv := range cn.Coef {
+				cn.Coef[ck] = b * cv
+			}
+
+			cn.Value.Y *= b
+			cn.Value.X *= b
+
+			for ck, bv := range c0.Coef {
+				_, had := cn.Coef[ck]
+				cn.Coef[ck] -= t * bv
+				switch {
+				case cn.Coef[ck] == 0:
+					delete(cn.Coef, ck)
+					coefMap.RemoveEquationFrom(ck, cn)
+				case !had:
+					coefMap.AddEquationTo(ck, cn)
+				}
+			}
+			cn.Value.Y -= t * c0.Value.Y
+			cn.Value.X -= t * c0.Value.X
+
+			cn.Normalize()
+
+			if aoc.DebugTag {
+				dbg.Log.Debug("coef eliminate target done", "key", key, "j", j, "cn", cn, "t", t, "b", b)
+			}
+		}
+	}
+
+	xCoef := coefMap.Get("X")
+
+	// exactly one row has X's pivot, and that row contains only X. The answer is that row's Value / Coef["X"].
+	if aoc.DebugTag {
+		dbg.Assert(len(xCoef) > 0, "should have (at least) one equation with an X coefficient", "len(xCoef)", len(xCoef))
+	}
+
+	for i, eq = range xCoef {
+		if aoc.DebugTag {
+			dbg.Log.Debug("coef X", "key", "X", "i", i, "eq", eq)
+		}
+
+		if len(eq.Coef) == 1 {
+			return strings.Trim(geo.P(eq.Value.Y/eq.Coef["X"], eq.Value.X/eq.Coef["X"]).String(), "()"), nil
+		}
+	}
+
+	return "", errors.New("no singular X result")
+}
+
 // solve returns the answer to one part for the whole puzzle input. Most
 // answers are numbers; for one that is not (a word, "x,y"), return a string
 // instead: main and the test print whatever solve returns. Return an error
@@ -301,11 +662,17 @@ func solve(part int, input string) (string, error) {
 	case 1:
 		return part1(lines)
 	case 2:
-		return "", errors.New("not solved yet") // TODO: part 2
+		return part2Gaussian(lines)
 	}
 	return "", fmt.Errorf("no part %d", part)
 }
 
+// main is aoc's plumbing: keep it as the template has it. With
+// timing = "harness" in aoc.toml, speed runs and benchmarks do not use this
+// main at all: aoc builds the package with a main of its own that times
+// only the solve call, exactly as below (the input is read and converted
+// first, outside the timing). Changing what this main times changes
+// nothing aoc records; aoc warns when main differs from the template.
 func main() {
 	if len(os.Args) != 3 {
 		_, _ = fmt.Fprintln(os.Stderr, "usage: d07 PART INPUT")
@@ -316,13 +683,14 @@ func main() {
 		_, _ = fmt.Fprintln(os.Stderr, "part:", err)
 		os.Exit(2)
 	}
-	start := time.Now()
-	input, err := os.ReadFile(os.Args[2])
+	raw, err := os.ReadFile(os.Args[2])
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	answer, err := solve(part, string(input))
+	input := string(raw)
+	start := time.Now()
+	answer, err := solve(part, input)
 	// Optional: lets the runner separate algorithm time from process startup.
 	_, _ = fmt.Fprintf(os.Stderr, "{\"aoc_timing_ns\": %d}\n", time.Since(start).Nanoseconds())
 	if err != nil {
